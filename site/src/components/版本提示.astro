@@ -1,0 +1,170 @@
+---
+/**
+ * 新版本提示条（2026-10-29）
+ *
+ * 为什么要有它：
+ *   本站是 PWA，装到桌面之后**页面可以几天不刷新** ✗
+ *   部署了新版本，手机里跑的还是旧 JS ✗
+ *   2026-10-27 的"末页多出一页空白"就是这么来的 ✓（旧包没有 2px 容差）
+ *   —— 当时手机上跑的是 `ReaderUI…DNxQu6tn.js`，服务器上早就 404 了 ✗
+ *
+ * 做法：
+ *   ① 构建时 `tools/写版本号.mjs` 生成 `版本.json`（YYYYMMDD.NN）
+ *      · `site/public/版本.json`  → 线上可 fetch
+ *      · `site/src/数据/版本.json` → 打进页面，页面知道"我是哪一版"
+ *   ② 本组件每 5 分钟、以及**回到前台**时比对一次
+ *   ③ 不一致就显示一条提示，点「刷新」重载 ✓
+ *
+ * 为什么元素写在 HTML 里、而不是 JS 里创建：
+ *   Astro 的 scoped 样式只作用于构建时存在的节点 ✗（这个坑本项目踩过三次）
+ *   JS 创建的节点没有 `data-astro-cid-*`，样式不生效 ✗
+ *   → 所以节点先写死在标记里（`hidden`），JS 只切换属性 ✓
+ *
+ * 放在 BaseLayout 里 → **全站每一页都有** ✓
+ * （首页 / 书目页 / 文章页 / 本地书页；等于所有阅读模式都被覆盖）
+ */
+import 版本信息 from '../数据/版本.json';
+
+const 本站版本 = 版本信息.版本;
+---
+
+<!--
+  ⚠️ 位置：底部居中、**抬高到章节胶囊之上** ✓
+     胶囊在 `bottom: safe + var(--fab-inset)`、高约 34px
+     这里用 `fab-inset + 44px` 让出它的位置，免得两个叠在一起 ✗
+-->
+<div class="版本条" data-version-bar hidden>
+  <span class="版本条字">
+    <span>站点已更新</span>
+    <span class="版本条号" data-version-old>{本站版本}</span>
+    <span aria-hidden="true">→</span>
+    <span class="版本条号" data-version-new>…</span>
+  </span>
+  <button type="button" class="版本条钮" data-version-reload>刷新</button>
+</div>
+
+<style>
+  .版本条 {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset) + 44px);
+    margin: 0 auto;
+    width: max-content;
+    max-width: calc(100vw - 24px);
+
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 8px 8px 16px;
+
+    background: var(--bg-canvas);
+    color: var(--fg);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-capsule);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.4;
+
+    /* 比「字」面板（55）高、比无障碍跳转（90）低 —— 提示不该盖住面板操作，也不该被面板盖住 */
+    z-index: 70;
+  }
+
+  /* 属性选择器 + 类名，特异性高于 `.版本条`，能压住上面的 display:flex */
+  .版本条[hidden] {
+    display: none;
+  }
+
+  .版本条字 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--fg-dim);
+    /* 手机上版本号比较长，允许它换行，但不要撑破胶囊 */
+    flex-wrap: wrap;
+  }
+
+  .版本条号 {
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .版本条钮 {
+    flex: none;
+    appearance: none;
+    border: 1px solid var(--hairline);
+    background: transparent;
+    color: var(--accent);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    padding: 6px 14px;
+    border-radius: var(--radius-capsule);
+    cursor: pointer;
+  }
+
+  .版本条钮:hover {
+    border-color: var(--accent);
+  }
+
+  @media (pointer: coarse) {
+    .版本条钮 {
+      min-height: 44px;
+      padding: 6px 18px;
+    }
+  }
+</style>
+
+<script>
+  import 版本信息 from '../数据/版本.json';
+
+  const 本站 = 版本信息.版本;
+
+  const 条 = document.querySelector<HTMLElement>('[data-version-bar]');
+  const 旧 = document.querySelector<HTMLElement>('[data-version-old]');
+  const 新 = document.querySelector<HTMLElement>('[data-version-new]');
+  const 钮 = document.querySelector<HTMLButtonElement>('[data-version-reload]');
+
+  let 已提示 = false;
+
+  function 显示(远端版本: string) {
+    已提示 = true;
+    if (旧) 旧.textContent = 本站;
+    if (新) 新.textContent = 远端版本;
+    if (条) 条.hidden = false;
+  }
+
+  钮?.addEventListener('click', () => {
+    // 用 reload 而不是 location.href：PWA 里 href 指向同一地址不一定重新拉 HTML
+    location.reload();
+  });
+
+  async function 查版本() {
+    if (已提示) return;
+    try {
+      const 响应 = await fetch(`/版本.json?_=${Date.now()}`, { cache: 'no-store' });
+      if (!响应.ok) return;
+      const 数据 = await 响应.json();
+      const 远端 = 数据 && 数据.版本;
+      if (typeof 远端 === 'string' && 远端 && 远端 !== 本站) 显示(远端);
+    } catch {
+      // 离线 / 断网：安静地不管 ✓
+    }
+  }
+
+  // ① 回到前台（PWA 最典型的情况：应用挂了好几天）
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void 查版本();
+  });
+
+  // ② 窗口重新获得焦点、从往返缓存恢复
+  window.addEventListener('focus', () => void 查版本());
+  window.addEventListener('pageshow', (事件) => {
+    if ((事件 as PageTransitionEvent).persisted) void 查版本();
+  });
+
+  // ③ 一直开着不切走的极端情况：每 5 分钟看一眼
+  window.setInterval(() => void 查版本(), 5 * 60 * 1000);
+
+  // ④ 首次：稍微等一下，别和首屏排版抢带宽
+  window.setTimeout(() => void 查版本(), 3000);
+</script>

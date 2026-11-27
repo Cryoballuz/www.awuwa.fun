@@ -1,0 +1,258 @@
+---
+// 文章页（需求 §3.3）：Markdown → 能读的网页
+//
+// 阶段 2 的范围：**基础渲染**。目录 / 排版面板 / 分章滑块 / 搜索 都是阶段 3。
+//
+// 两个刻意的决定（都写在文档里，不是随手写的）：
+//  · **正文自带 H1 时不再渲染页面标题** —— 否则标题会出现两次。
+//    这是通用结构规则（只看正文第一个块是不是 `# `），不是内容识别。
+//  · **整页先用暖白（--bg-content）** —— 桌面版「阅读区/画布怎么切」的布局问题
+//    用户 2026-10-14 明确要求推迟到阶段 4 再定，这里不预先替他决定。
+import { readFileSync } from 'node:fs';
+import { 前缀化CSS } from '../../lib/epub样式';
+import { fileURLToPath } from 'node:url';
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import BackLink from '../../components/BackLink.astro';
+import ReaderUI from '../../components/reader/ReaderUI.astro';
+import Lightbox from '../../components/reader/Lightbox.astro';
+import { 生成网址, 去重网址 } from '../../lib/网址';
+import { 文章可收录 } from '../../lib/站点开关';
+import { 取摘要, 正文自带标题 } from '../../lib/摘要';
+import 'katex/dist/katex.min.css';
+import '../../styles/界面收起.css';
+import '../../styles/文章页.css';
+
+/*
+  ── 中文网址改标题后的**自动重定向**（2026-10-17）─────────────────────
+  痛点：网址就是**标题** ✓（`/read/裂洞/` ✓）
+        哪天把标题改成「裂洞（修订版）」✗ → 网址跟着变 ✗ → **旧网址 404** ✗
+  解法：维护一份「旧网址 → 新网址」的表 ✓
+        构建时**为每个旧网址生成一个跳转页** ✓（301 永久重定向 ✓）
+        搜索引擎与读者点旧链接都能**自动跳到新地址** ✓
+  表在哪：`src/data/重定向.json` ✓ 形如
+    { "裂洞（旧）": "裂洞" }
+  ⚠️ 平时是空表 ✓ 改标题时才加一条 ✓（我会在改标题时提醒您 ✓）
+*/
+import 重定向表 from '../../data/重定向.json';
+
+export async function getStaticPaths() {
+  const 全部 = await getCollection('posts', ({ data }) => !data.draft);
+
+  // ⚠️ 必须先排序，否则同一批内容每次构建可能得到不同的重名后缀
+  const 排序后 = [...全部].sort((a, b) => {
+    const 差 = b.data.date.valueOf() - a.data.date.valueOf();
+    return 差 !== 0 ? 差 : a.id.localeCompare(b.id);
+  });
+
+  const 已用 = new Map<string, number>();
+  const 正文路径 = 排序后.map((entry) => ({
+    params: { slug: 去重网址(已用, 生成网址([entry.data.slug, entry.data.title], entry.id)) },
+    props: { entry } as { entry: typeof entry; 重定向到?: string },
+  }));
+
+  /*
+    重定向路径：每个"旧网址"也生成一个页面 ✓
+    ⚠️ 如果旧网址恰好等于某个**现用**网址 → 跳过 ✗（否则会覆盖正文页 ✗）
+  */
+  const 已占 = new Set(正文路径.map((x) => x.params.slug));
+  const 重定向路径 = Object.entries(重定向表 as Record<string, string>)
+    .filter(([旧网址]) => 旧网址 && !已占.has(旧网址))
+    .map(([旧网址, 新网址]) => ({
+      params: { slug: 旧网址 },
+      props: { 重定向到: 新网址 } as { entry?: never; 重定向到: string },
+    }));
+
+  return [...正文路径, ...重定向路径];
+}
+
+const { entry, 重定向到 } = Astro.props as { entry?: never; 重定向到?: string };
+
+/*
+  旧的「中文网址」→ 新的 ✓
+  Astro 在静态构建下会把 `Astro.redirect` 输出成一个**跳转页** ✓
+  （301 = 永久重定向 ✓ 搜索引擎会把旧地址的权重转到新地址 ✓）
+*/
+if (重定向到) {
+  /*
+    ⚠️⚠️ 必须 `encodeURI` ✗ —— HTTP 头（Location）只允许 **ASCII** ✓
+    直接塞中文会抛：`Cannot convert argument to a ByteString` ✗（实测踩过 ✓）
+    编码后是 `%E8%A3%82%E6%B4%9E` 这种形式 ✓ 浏览器照样认得 ✓ 并显示成中文 ✓
+  */
+  return Astro.redirect(encodeURI(`/read/${重定向到}/`), 301);
+}
+
+const 当前文章 = entry;
+
+/*
+  ── EPUB 自带样式（阶段 C，2026-10-22）─────────────────────────────
+  用户定：默认遵从 epub 的排版（作者设了就是想让读者看到最好的样子）
+  同时给一个开关可以关掉；开关就是 <html data-epub="on|off">
+  → 这里把 epub 的 CSS 每条选择器加上 `:root[data-epub='on']` 前缀
+    开关一关，整段样式自然失效，不用在 JS 里加减样式表
+  ⚠️ `@font-face` / `@media` 这类 @ 规则目前跳过（见 docs/12）
+*/
+/*
+  ── CSS 前缀化（阶段 C，2026-10-22）──────────────────────────────
+  给 epub 的每条规则加 `:root[data-epub='on']` 前缀，开关一关整段失效。
+  必须**递归**处理 @ 规则，不能一律跳过：
+    · @media / @supports 是"盒子"✓ 盒子本身不加前缀，里面的规则递归加 ✓
+    · @font-face 是"登记字体"✗ 本身没有选择器 ✗ 原样保留 ✓
+      （它的 src 路径已在入库时改写成站点绝对路径）
+    · 其它 @ 规则（@import / @page / @charset）原样保留 ✓ 交给浏览器忽略
+*/
+
+const 是EPUB = (entry.data as Record<string, unknown>)['来源'] === 'epub';
+let epub样式 = '';
+if (是EPUB) {
+  const 路径 = (entry.data as Record<string, unknown>)['epub样式'] as string | undefined;
+  if (路径) {
+    try {
+      const 文件 = fileURLToPath(new URL('../../../public' + 路径, import.meta.url));
+       epub样式 = 前缀化CSS(readFileSync(文件, 'utf8'), ":root[data-epub='on']");
+    } catch {
+      epub样式 = '';
+    }
+  }
+}
+const { Content } = await render(当前文章);
+const 自带标题 = 正文自带标题(当前文章.body);
+/**
+ * 简介：优先用 frontmatter 的（来自投稿仓库的 summaries/ ✓ 是全文 ✓）
+ * 没有就从正文截 ✓（列表卡片那边同样会再截一次到 160 ✓）
+ */
+const 摘要 = 取摘要(当前文章.body, 当前文章.data.summary, 4000);
+
+/**
+ * 正文里是否**已经写了**这段简介 ✓
+ * 判断方式：取简介的**前两个短句** ✓ 都出现在正文里 → 认为作者自己写了 ✓ 不再重复 ✗
+ * （不比对整段 ✗ 正文里多一个空格、少一个标点就判不出来了 ✗）
+ */
+const 正文已含简介 = (() => {
+  if (!摘要) return true;
+  const 句子 = 摘要
+    .split(/[。！？…；\n]/)
+    .map((x) => x.replace(/\s+/g, '').trim())
+    .filter((x) => x.length >= 6);
+  const 取样 = 句子.slice(0, 2);
+  if (取样.length === 0) return true;
+  const 正文压平 = 当前文章.body.replace(/\s+/g, '');
+  return 取样.every((句) => 正文压平.includes(句));
+})();
+const 日期 = 当前文章.data.date.toLocaleDateString('zh-CN', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+});
+---
+
+<BaseLayout title={`${entry.data.title} · 水晶生态站`} description={摘要} 可索引={文章可收录}>
+  <!-- 左上角返回键：回到阅读列表。长文滚到一半也能一键回去 -->
+  <BackLink href="/read/" label="阅读" />
+
+  <!--
+    `data-pagefind-body`：告诉 Pagefind **只索引正文**，不要把导航、UI 这些噪声也收进去。
+    书名与摘要照样搜得到 —— 书名在 <h1>、摘要在 <meta name="description">，
+    Pagefind 都会一并索引（这正是用户要求 1 的「既包括书名、简介」）。
+  -->
+  {是EPUB && (
+    <>
+      {/*
+        必须在正文之前跑：样式挂在 data-epub 上，早设上就没有闪烁。
+        读一次存储 —— 用户之前把这个开关关过的话，这次直接用 off。
+      */}
+      <script is:inline>
+        (function () {
+          var 关 = false;
+          try {
+            关 = localStorage.getItem('awuwa.epubCss') === 'off';
+          } catch (e) {}
+          document.documentElement.setAttribute('data-epub', 关 ? 'off' : 'on');
+        })();
+      </script>
+      {epub样式 && <style is:inline set:html={epub样式} />}
+    </>
+  )}
+
+  <article class="正文区" data-pagefind-body>
+
+    <!--
+      翻页模式的「页面夹」：**固定不动**、宽度 = 一页、`overflow: clip` ✓
+      为什么需要它（2026-10-17 反复踩坑后确定）：
+        多栏内容放不下时会流到元素**右侧之外** ✗ —— 那是"溢出的栏" ✓
+        · 裁在**外层容器**上 ✗ → 溢出的栏照样画进它的 padding 里 → 两侧漏边 ✗
+        · 裁在**会移动的 `.正文`** 上 ✗ → 后面的栏被裁掉 → 翻过去全是空白 ✗
+        · 裁在这个**不动、且宽度正好一页**的夹子上 ✓ → 两侧干净 ✓ 翻页正常 ✓
+    -->
+    <div class="页面夹">
+      <div class="正文">
+        <Content />
+        <!--
+          ⚠️ 文末必须在 `.正文` **里面**（2026-10-29 用户要求）✗
+             放在外面时：翻页模式会被 CSS 整条隐藏 ✓ 竖排版面上也没有 ✓
+             放进去之后它就是一个普通内容块：
+               连续滚动 → 跟在正文最后 ✓
+               翻页     → 排进最后一栏 ✓（不会被裁掉）
+               竖排     → 落到竖向版面的最左侧 ✓
+        -->
+        <footer class="文末">
+          <a href="/read/">← 回到阅读列表</a>
+        </footer>
+      </div>
+    </div>
+  </article>
+
+  {/*
+    横向滑动模式：把**纵向滚轮**映射成横向滚动（用户需求 1b「滚轮控制从左到右滑动阅读」）。
+    ⚠️ 与 ReaderUI 的"滚轮左右拨"分工明确、互不冲突：
+       · 倾斜滚轮（deltaX 明显大于 deltaY）→ 交给 ReaderUI 开关面板
+       · 普通上下滚轮（deltaY 为主）    → 在这里变成横向滚动
+  */}
+  <script>
+  import { 初始化文章页 } from '../../lib/文章页脚本';
+  初始化文章页();
+</script>
+
+  <!-- 阅读器外壳（阶段 3.1：三个圆钮 + 左右面板 + 互斥）。
+       手机端在 3.13 再处理，现在 ≤640px 整块隐藏。 -->
+  <ReaderUI />
+  <!--
+    公式浮窗（仅竖排用）：竖排下公式不渲染，只显示一个「ƒx 公式」图标，
+    点它把公式的克隆放进这里查看（用户 2026-10-15 决定）。
+  -->
+  <div class="公式浮窗" data-formula-modal hidden>
+    <div class="公式浮窗体" role="dialog" aria-modal="true" aria-label="公式">
+      <div class="公式浮窗首">
+        <span class="公式浮窗题">公式</span>
+        <button type="button" class="公式浮窗关" data-formula-close aria-label="关闭公式">
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+      <div class="公式浮窗内容" data-formula-body></div>
+    </div>
+  </div>
+
+  <!-- 图片灯箱（阶段 3.12）：点正文图片放大查看 -->
+  <Lightbox />
+
+  <script>
+    /*
+      灯箱脚本**按需加载**：
+        · 文章里**一张图都没有** → 一份都不下载 ✓（本站大多数文章都没有图）
+        · 有图 → 推迟 ~600ms 再下，不抢首屏 ✓
+      用 setTimeout 而不是 requestIdleCallback：后者在无头环境里不一定触发，
+      而这个模块很小，晚 600ms 加载已经足够"不抢首屏"了 ✓
+    */
+    if (document.querySelector('.正文 img')) {
+      window.setTimeout(() => {
+        void import('../../lib/灯箱').then((m) => m.启动灯箱());
+      }, 600);
+    }
+
+    // 界面自动收起（桌面双击 / F1；手机 5s + 滑动唤出）✓
+    void import('../../lib/界面收起').then((m) => m.启动界面收起());
+  </script>
+
+</BaseLayout>
+
+

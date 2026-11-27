@@ -1,0 +1,129 @@
+---
+// 首页（需求 §3.1）：旋转的彩虹风扇 + 三个胶囊按钮
+//  · Wiki  → 外链到朋友的 wiki，**新标签打开**（用户 2026-10-14 确认）
+//  · 阅读  → 站内 /read/
+//  · 小工具 → 站内 /tools/（原「其他」预留位，2026-11-06 启用）
+//
+// 布局的三个变量都定义在 .home 上传给子组件（见下方 --fan-size / --fan-gap / --capsule-*）：
+//  · 风扇尺寸与按钮宽度**由同一个变量推导**，保证「三按钮总宽 > 风扇宽」这条要求不会漂移
+//  · 换尺寸只需要改 --fan-size 一处
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Fan from '../components/Fan.astro';
+import Footer from '../components/Footer.astro';
+import Capsule from '../components/Capsule.astro';
+---
+
+<BaseLayout title="水晶生态站">
+  <main class="home">
+    <Fan />
+
+    <nav class="capsules" aria-label="主要入口">
+      <Capsule href="https://beowiki.awuwa.fun" external>Wiki</Capsule>
+      <Capsule href="/read/">阅读</Capsule>
+      <Capsule href="/tools/">小工具</Capsule>
+    </nav>
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<style>
+  /*
+    ⚠️ 布局变量写在 .home 上（子组件通过 var() 继承消费）。
+    结构采用**移动优先**：默认 = 手机值，再逐级覆盖。
+    （曾经写成"默认桌面 + @media(min-width:641px) 平板"，结果那条没有上界，
+      把 1024px 以上的桌面值全盖掉了 —— 4K 下风扇只有 420px。已修正。）
+  */
+  .home {
+    /* 首页没有「阅读区」，所以整页就是三层表面里的①画布（面板灰） */
+    /* 留 56px 给底部备案页脚，避免备案号被挤到首屏之外 */
+      min-height: calc(100svh - 62px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    /* ── 手机（默认值）──────────────────────────────── */
+    /* 风扇可见直径。站点副本的 viewBox 已紧凑裁切，所以此值 = 可见直径 */
+    --fan-size: min(62vw, 290px);
+    /* 风扇与按钮之间的间距（2026-10-14 用户「挨得有点近」→ 拉开） */
+    --fan-gap: 56px;
+    --capsule-gap: 12px;
+    /* 竖排时"总宽度"没有意义，单个按钮占满该行 */
+    --capsule-row: min(340px, 100%);
+    --capsule-w: 100%;
+
+    gap: var(--fan-gap);
+    padding: 48px 24px;
+    /* 刘海屏安全区 */
+    padding-bottom: max(48px, env(safe-area-inset-bottom));
+  }
+
+  /* ── 平板 641~1023px ─────────────────────────────── */
+  @media (min-width: 641px) {
+    .home {
+      --fan-size: clamp(260px, 38vmin, 420px);
+      --fan-gap: 64px;
+      --capsule-gap: 20px;
+      /*
+        三个按钮的**总宽度**：用户 2026-10-14 明确要求「大于风扇的宽度」。
+        取 1.06 倍而不是相等 → 任何视口下都严格大于，且随风扇自动缩放。
+        这两个值都基于 --fan-size 推导，所以下面改 --fan-size 时它们自动跟随。
+      */
+      --capsule-row: calc(var(--fan-size) * 1.06);
+      /* 三枚等宽 */
+      --capsule-w: calc((var(--capsule-row) - 2 * var(--capsule-gap)) / 3);
+    }
+  }
+
+  /* ── 桌面 ≥1024px ────────────────────────────────── */
+  @media (min-width: 1024px) {
+    .home {
+      --fan-size: clamp(320px, 44vmin, 560px);
+      --fan-gap: 80px;
+    }
+  }
+
+  .capsules {
+    display: flex;
+    gap: var(--capsule-gap);
+    align-items: center;
+    justify-content: center;
+    width: var(--capsule-row);
+  }
+
+  /* 手机：三个胶囊**竖排**（拇指友好） */
+  @media (max-width: 640px) {
+    .capsules {
+      flex-direction: column;
+    }
+  }
+
+  /*
+    入场动画（用户 2026-10-14 要求）：
+    三个按钮**从下方由透明变清晰、上浮到位**，过程 **1 秒**。
+    · 三枚**同时**播放（用户说"整个过程耗时 1s"，所以不做错峰延迟）
+    · `both` 保证动画开始前就应用起始态，避免先闪一下最终态
+  */
+  .capsules :global(.capsule) {
+    animation: capsule-rise 1s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+
+  @keyframes capsule-rise {
+    from {
+      opacity: 0;
+      transform: translateY(28px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* 无障碍：系统开启「减少动态效果」→ 不做上浮，直接显示 */
+  @media (prefers-reduced-motion: reduce) {
+    .capsules :global(.capsule) {
+      animation: none;
+    }
+  }
+</style>

@@ -1,0 +1,221 @@
+---
+/*
+  本地书阅读页（阶段 E，2026-10-22）
+
+  ⚠️ 与 [...slug].astro 的区别只在"正文从哪来"：
+     那边是构建时渲染进 HTML 的 ✗ 这边是浏览器从 IndexedDB 取出来注入的 ✓
+     其余（排版样式、阅读器、位置记忆、竖排、翻页）**完全共用** ✓
+
+  ⚠️ 正文外壳必须与文章页一致（`.正文区 > .页面夹 > .正文`），
+     否则排版 CSS 与 ReaderUI 的测量都会对不上 ✗
+*/
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import BackLink from '../../components/BackLink.astro';
+import ReaderUI from '../../components/reader/ReaderUI.astro';
+import Lightbox from '../../components/reader/Lightbox.astro';
+import '../../styles/界面收起.css';
+import '../../styles/文章页.css';
+---
+
+<BaseLayout title="本地书 · 水晶生态站">
+  <BackLink href="/read/" label="阅读" />
+
+  <article class="正文区" data-pagefind-ignore>
+    <div class="页面夹">
+      <div class="正文" data-local-body>
+        <p class="本地加载中" data-local-状态>正在读取本地书……</p>
+      </div>
+    </div>
+  </article>
+
+  <ReaderUI />
+  <Lightbox />
+</BaseLayout>
+
+<style is:global>
+  /* 这个提示由脚本生成，必须在 global 里，否则套不上作用域样式 */
+  .本地加载中 {
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    padding: 60px 0;
+    text-align: center;
+  }
+</style>
+
+<script>
+  import { 取本地书, 存本地书 } from '../../lib/本地书库';
+  import { 解析马克当恩, 解析纯文本 } from '../../lib/本地解析';
+  import { 收尾文末 } from '../../lib/文末';
+
+  // 双击阅读区 / F1 收起界面：与文章页共用同一个模块（本地页原先只引了 CSS）
+  void import('../../lib/界面收起').then((m) => m.启动界面收起());
+
+  const 状态 = document.querySelector<HTMLElement>('[data-local-状态]');
+  const 正文 = document.querySelector<HTMLElement>('[data-local-body]');
+  const 目录列表 = document.querySelector<HTMLElement>('[data-toc-list]');
+
+  function 提示(文: string): void {
+    if (!正文) return;
+    正文.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = '本地加载中';
+    p.textContent = 文;
+    正文.append(p);
+  }
+
+  async function 打开(): Promise<void> {
+    const id = new URLSearchParams(location.search).get('id');
+    if (!id) {
+      提示('缺少书籍编号，请从书目页进入。');
+      return;
+    }
+
+    let 书;
+    try {
+      书 = await 取本地书(id);
+    } catch {
+      书 = null;
+    }
+    if (!书) {
+      提示('这本书不在本机了（可能已被删除或清理过浏览器数据）。');
+      return;
+    }
+
+    /*
+      md / txt 打开时**按原文重新解析**（2026-10-22）
+      原因：解析规则是会改的 —— 比如刚把 markdown 从"纯文本转义"改成 marked 渲染 ✓
+      而已经导入的书，库里存的还是旧结果 ✗
+      → 廉价的解析（md/txt 都是按行扫）每次打开重做一遍 ✓ 不必重新导入 ✓
+      epub 解析贵（要解 zip）→ 仍然用库里存好的结果 ✓
+    */
+    if (书.原文 && (书.来源 === 'md' || 书.来源 === 'txt')) {
+      const 新章 = 书.来源 === 'md' ? 解析马克当恩(书.原文) : 解析纯文本(书.原文);
+      if (新章.length) {
+        书.章节 = 新章;
+        // 顺手把库里的旧结果更新掉，下次快一点
+        try {
+          await 存本地书(书);
+        } catch {
+          /* 存不进去不影响本次阅读 */
+        }
+      }
+    }
+
+    if (状态) 状态.remove();
+    document.title = `${书.书名} · 水晶生态站`;
+
+    /*
+      拼接正文：
+        · epub 的章节 html 里本来就带 <h1> ✓ 不要再补 ✗
+        · md / txt 的章节 html 只有段落 ✓ 标题单独补一个 <h1> ✓
+      统一用 .epub-章 包起来，与仓库导入的 epub 书结构一致
+    */
+    /*
+      ── 资源替换（阶段 E，2026-10-23）────────────────────────────
+      本地书没法把图片/字体放服务器 ✗
+      → 用 createObjectURL 给内存字节造临时地址 ✓
+      解析时已经把引用改写成 `__EPUB__<zip 内路径>`，
+      这里逐个换成 blob URL 就行
+      ⚠️ 这些地址只在**本次打开**有效 ✗ 离开页面要回收 ✓
+    */
+    const 资源表 = new Map<string, string>();
+    for (const r of 书.资源 ?? []) {
+      try {
+        资源表.set(r.路径, URL.createObjectURL(new Blob([r.数据], { type: r.类型 })));
+      } catch {
+        /* 单个资源失败不影响整本书 */
+      }
+    }
+    const 换资源 = (文: string): string => {
+      let 出 = 文;
+      for (const [路径, 地址] of 资源表) 出 = 出.split('__EPUB__' + 路径).join(地址);
+      return 出;
+    };
+    window.addEventListener('pagehide', () => {
+      for (const 地址 of 资源表.values()) URL.revokeObjectURL(地址);
+    });
+
+    const 片们: string[] = [];
+    for (const 章 of 书.章节) {
+      const 有标题 = /^\s*<h1[\s>]/i.test(章.html);
+      const 头 = 章.标题 && !有标题 ? `<h1>${章.标题}</h1>` : '';
+
+      /*
+        ── 章节末尾的 `---`（2026-10-22 用户要求）────────────────
+        作者经常在每章末尾打一条 `---`，marked 会渲染成 <hr> ✗
+        如果我们在章间再插一条，就会出现**两条线** ✗
+        规则：
+          · 章末**已经有** <hr>  → 把它当作章节分隔线（剥掉，统一由下面插入）
+          · 章末**没有** <hr>    → 由下面统一插入一条 ✓
+        这样最终每两章之间**永远只有一条**，且样式统一（.章界）
+      */
+      const 文 = 换资源(章.html).replace(/<hr\s*\/?>\s*$/i, '').trimEnd();
+      片们.push(`<section class="epub-章">\n${头}${文}\n</section>`);
+    }
+    if (正文) 正文.innerHTML = 片们.join('\n\n<hr class="章界" />\n\n');
+
+    /*
+      ── 文末收尾（2026-10-29）────────────────────────────────
+      本地书的正文是 innerHTML 注入的，会把 `.文末` 一起清掉 ✗
+      所以每次注入后都要补回来 ✓
+      顺便剥掉末尾悬空的 <hr class="章界"> ✓
+      （不然最后一条分隔线后面什么都没有，看上去就是"一条线悬在最后"）
+    */
+    收尾文末(正文);
+
+    // 目录：ReaderUI 初始化时正文还是空的，所以这里重建一次
+    if (目录列表) {
+      目录列表.textContent = '';
+      const 标题们 = Array.from(正文?.querySelectorAll<HTMLElement>('h1') ?? []);
+      标题们.forEach((h, i) => {
+        const 文字 = (h.textContent ?? '').trim();
+        if (!文字) return;
+        if (!h.id) h.id = '章节-' + i;
+        const 项 = document.createElement('button');
+        项.type = 'button';
+        项.className = '目录项' + (i === 0 ? ' 目录项--书名' : '');
+        项.textContent = 文字;
+        项.dataset.目标 = h.id;
+        目录列表.append(项);
+      });
+    }
+
+    /*
+      正文注入完再初始化"文章页脚本"（2026-10-22）
+      它负责：竖排公式图标、横向滚动的滚轮映射、布局分栏
+      ⚠️ 必须在注入之后调用 ✗ 否则它查不到任何公式、也量不到内容宽度 ✗
+      （之前本地页漏了这一步，症状就是"点进去没法横向滚动"）
+    */
+    /*
+      epub 自带样式（阶段 E，2026-10-23）
+      本地导入的 epub 也要遵从原书排版 ✓ 与仓库导入的 epub 行为一致 ✓
+      做法与文章页完全相同：注入一段加过前缀的 <style>，开关是 data-epub
+    */
+    if (书.样式) {
+      const { 前缀化CSS } = await import('../../lib/epub样式');
+      document.querySelectorAll('style[data-local-epub]').forEach((x) => x.remove());
+      const 样式块 = document.createElement('style');
+      样式块.setAttribute('data-local-epub', '');
+      样式块.textContent = 前缀化CSS(换资源(书.样式), ":root[data-epub='on']");
+      document.head.append(样式块);
+
+      // 沿用用户上次的开关状态（与文章页同一个键）
+      let 关 = false;
+      try {
+        关 = localStorage.getItem('awuwa.epubCss') === 'off';
+      } catch {
+        /* 读不到就按开处理 */
+      }
+      document.documentElement.setAttribute('data-epub', 关 ? 'off' : 'on');
+    }
+
+    const { 初始化文章页 } = await import('../../lib/文章页脚本');
+    初始化文章页();
+
+    // 让阅读器重新量尺寸、恢复阅读位置
+    const 阅读器 = (window as unknown as { __阅读器?: { 重排: () => void } }).__阅读器;
+    阅读器?.重排();
+  }
+
+  void 打开();
+</script>

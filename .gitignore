@@ -1,0 +1,55 @@
+# 站点依赖与构建产物
+site/node_modules/
+site/dist/
+site/.astro/
+site/public/pagefind/
+site/public/tools/map/
+site/public/covers/
+site/public/epub-assets/
+site/src/content/posts/
+
+# 字体：约 172MB，服务器本地保留；需要完整克隆时另行用 LFS 或离线恢复
+site/public/fonts/
+
+# 构建期生成的版本与投稿指南
+site/public/版本.json
+site/src/数据/版本.json
+site/src/lib/投稿指南内容.ts
+
+# 地图工具源码包缓存（vendor 是源码，必须保留）
+spherical_map/.pkg/
+
+# 本地包缓存与字体子集化中间产物
+.pkgcache/
+.fontbuild/
+.fontbuild-*
+
+# 公开仓库不提交本地运维文档和开发日志，避免暴露服务器细节
+docs/
+devlogs/
+
+# 旧的书仓库副本（迁移后的单仓库不需要它）
+bookrepo/
+
+# 服务器上次成功发布的源码/书仓库状态
+.deploy-state
+.deploy-state.*
+
+# 本地备份、参考素材、截图和测试输出
+备份/
+素材/
+参考/
+screenshots/
+.shots/
+tmp/
+*.log
+
+# 本地部署包与字体包
+awuwa-deploy*.tar.gz
+awuwa-deploy*.tar.gz.sha256
+awuwa-fonts.tar.gz
+
+# 编辑器、系统与本地工具
+.DS_Store
+.claude/
+.deepseek-harness/

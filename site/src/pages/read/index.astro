@@ -1,0 +1,694 @@
+---
+// 阅读列表页（需求 §3.2）
+//
+// 阶段 2 的范围：**卡片网格**。全文搜索（Pagefind）与标签筛选是阶段 3 / 不做。
+//
+// 排序：置顶优先，然后日期从新到旧；同日按 ID 兜底 → 保证每次构建顺序一致。
+// 网址去重在这里做一次，并把结果传给卡片，**保证列表链接与文章页一致**
+// （否则会出现"列表点进去 404"这种最难查的 bug）。
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import RssButton from '../../components/RssButton.astro';
+import GuideButton from '../../components/reader/GuideButton.astro';
+import PostCard from '../../components/PostCard.astro';
+import Footer from '../../components/Footer.astro';
+import BackLink from '../../components/BackLink.astro';
+import RoundButton from '../../components/reader/RoundButton.astro';
+import SearchUI from '../../components/reader/SearchUI.astro';
+import { 生成网址, 去重网址 } from '../../lib/网址';
+
+const 全部 = await getCollection('posts', ({ data }) => !data.draft);
+
+/*
+  ── 排列规则（用户 2026-10-16 定）────────────────────────────────────
+    ①（保留）`pinned: true` 手工置顶 —— 需求 R13，作为**最高优先的人工覆盖**
+    ② **有封面的排在前面**
+    ③ 优先级相同的：**中文书名排在英文前面**
+    ④ 最后**按字母表顺序**（中文按**拼音**，英文按字母）
+       —— `Intl.Collator('zh-Hans-CN')` 对中文就是拼音序 ✓
+    最后用 id 兜底，保证每次构建顺序完全一致。
+
+  ⚠️ 用户这次给的是"完整规则"，其中**没有"按日期"** ——
+     所以原来"日期从新到旧"那一层**已去掉**（日期仍然照常显示在卡片上）。
+     如果还想保留日期排序，说一声我加回来。
+*/
+const 有封面 = (x: (typeof 全部)[number]) => Boolean(x.data.cover);
+/** 标题的第一个字符是不是中日韩汉字（用来分"中文 / 英文"两组） */
+const 标题是中文 = (t: string) => /[\u3400-\u9fff\uf900-\ufaff]/.test((t || '').trim().charAt(0));
+const 字母序 = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+
+const 排序后 = [...全部].sort((a, b) => {
+  if (a.data.pinned !== b.data.pinned) return a.data.pinned ? -1 : 1;
+
+  const 甲有 = 有封面(a);
+  const 乙有 = 有封面(b);
+  if (甲有 !== 乙有) return 甲有 ? -1 : 1;
+
+  const 甲中 = 标题是中文(a.data.title);
+  const 乙中 = 标题是中文(b.data.title);
+  if (甲中 !== 乙中) return 甲中 ? -1 : 1;
+
+  const 比 = 字母序.compare(a.data.title, b.data.title);
+  return 比 !== 0 ? 比 : a.id.localeCompare(b.id);
+});
+
+const 已用 = new Map<string, number>();
+const 条目 = 排序后.map((entry) => ({
+  entry,
+  slug: 去重网址(已用, 生成网址([entry.data.slug, entry.data.title], entry.id)),
+}));
+---
+
+<BaseLayout title="阅读 · 水晶生态站">
+  <!-- 左上角返回键：回到首页 -->
+  <BackLink href="/" label="首页" />
+
+  <main class="列表页">
+    <!--
+      「搜」圆钮：位置与阅读器一致（右下、与左下「色」按钮**齐平**），
+      外观直接复用阅读器的 RoundButton 组件，所以大小/半透明度天然一致 ✓
+      📌 2026-10-15 更正：这里曾出现「组件放在 `<main>` 外面就不渲染」的怪现象，
+         我一度以为是 Astro 的什么机制问题 —— **其实是那行标签的尾巴
+         （`name="search" … />`）被漏在了模板里，当成正文渲染出来了** ✗
+         也就是说当时真正的标签根本没生成，看到的「没渲染」是假象。
+         教训：**改组件标签要么整行替换、要么按行号整段删**，
+         别做「只删开头一半」的字符串替换 —— 留下的残片会静默变成页面上的文字。
+    -->
+    <RoundButton controls="site-search" name="search" label="搜" title="搜：全站搜索" slot={"low"} keyshortcut="/" />
+    <header class="页首">
+      <h1>阅读<RssButton /></h1>
+      <p class="计数"><button type="button" class="折叠题" data-fold="在线" aria-expanded="true" aria-controls="在线书目">在线阅读：{条目.length} 篇</button></p>
+    </header>
+
+    <div id="在线书目" data-fold-body="在线">
+    {
+      条目.length === 0 ? (
+        <p class="空状态">这里还没有文章。去写一篇吧。</p>
+      ) : (
+        /* data-pagefind-ignore：**阅读列表本身不进索引**。
+           否则搜一个简介里的词，第一条结果会是"阅读列表页自己"，
+           点进去等于原地打转 ✗ —— 书名/简介已经由**文章页**索引了 ✓ */
+        <div class="网格" data-pagefind-ignore>
+          {条目.map(({ entry, slug }) => (
+            <div class="格">
+              <PostCard entry={entry} slug={slug} />
+            </div>
+          ))}
+        </div>
+      )
+    }
+    </div>
+      {/*
+        本地书区（阶段 E）：在线书在上，分隔线，本地书在下
+        内容由脚本从 IndexedDB 读出来渲染（数据在本机，服务端渲染不出来）
+      */}
+      {/*
+        本地区（阶段 E）
+        ⚠️ 分隔线**常驻**（2026-10-22 用户要求）：哪怕一本都没导入也要画出来，
+           这样浏览者一眼能分清"上面是站里的书、下面是我自己导入的"
+        ⚠️ 「导入本地书籍」按钮放在**分隔线下方** ✓ 不放页首 ✗
+           放页首容易被当成站内功能入口，混进既有书里
+      */}
+      <section class="本地区" data-local-area data-pagefind-ignore>
+        <hr class="本地分隔" />
+        <p class="本地题"><button type="button" class="折叠题" data-fold="本地" aria-expanded="true" aria-controls="本地书目">本地导入：<span data-local-count>0</span> 篇</button></p>
+
+        <button type="button" class="导入钮" data-import-open>导入本地书籍</button>
+        <input type="file" accept=".epub,.md,.markdown,.txt" multiple data-import-file hidden />
+        <p class="导入提示" data-import-tip hidden></p>
+
+        <div class="网格" id="本地书目" data-local-list data-fold-body="本地"></div>
+      </section>
+
+    {/* 投稿指南：阅读书目页右下角（照抄阅读器「＋」的样式与位置 ✓）*/}
+  <GuideButton />
+
+    {/* 本地书区与备案页脚之间加一条分隔线（用户 2026-10-23 要求）*/}
+    <hr class="页脚分隔" />
+
+    <Footer />
+  </main>
+
+  <!--
+    全站搜索（阶段 3.10）：与阅读器**共用同一个搜索界面组件与同一份样式** ✓
+    `模式="全站"` 会额外渲染一层**隐形点击拦截层** —— 用户要求
+    「点搜索界面外只是收起界面，注意不要点到下面的书籍之类的，防止额外触发」。
+    没有它的话，那一下点击会**点穿**到书籍卡片，直接跳到别的页面 ✗
+  -->
+  <SearchUI 模式="全站" />
+
+  <!--
+    「搜」圆钮：位置与阅读器一致（右下、与左下「色」按钮**齐平**）。
+    这里复用了阅读器的 RoundButton 组件，所以外观/大小/半透明度天然一致 ✓
+  -->
+
+  <script>
+    /*
+      全站搜索的接线：**懒加载** —— 脚本第一次按 `/` 或点「搜」时才下载
+      （Pagefind 的索引与运行时代码都不小，不给"从不搜索"的访客增加负担）。
+    */
+    let 模块: Promise<{ 启动全站搜索: () => void }> | null = null;
+
+    async function 打开搜索(): Promise<void> {
+      if (!模块) 模块 = import('../../lib/全站搜索');
+      const m = await 模块;
+      m.启动全站搜索();
+      const api = (window as unknown as { __全站搜索?: { 打开?: () => void; 切换?: () => void } })
+        .__全站搜索;
+      (api?.切换 ?? api?.打开)?.();
+    }
+
+    document.querySelector('[data-reader-toggle="search"]')?.addEventListener('click', () => {
+      void 打开搜索();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      // 焦点在输入框里时不抢；有修饰键的一律不抢（Ctrl+F 留给浏览器自带查找）
+      const t = e.target;
+      if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.key === '/') {
+        e.preventDefault();
+        void 打开搜索();
+      }
+    });
+  </script>
+</BaseLayout>
+
+<style>
+  .列表页 {
+    /*
+      宽屏要**用起来**：用户 2026-10-16 反馈「全屏下左右两边都有空缺」。
+      原来 1080px 封顶 → 在 2K/4K 屏上两边空一大片 ✗ 现在放宽到 1680px。
+      （配合下面的自适应列数，卡片既不会变大、也不会浪费横向空间 ✓）
+    */
+    max-width: 1680px;
+    margin: 0 auto;
+    /* 顶部留出 52px 给固定的返回键（14 + 36），再加呼吸空间 */
+    padding: 72px 24px 96px;
+    padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 64px));
+  }
+
+  .页首 {
+    display: flex;
+    align-items: baseline;
+    /* 三个数（书名 + 在线阅读 + 本地导入）一行放不下时换行，别溢出 */
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-bottom: 34px;
+  }
+
+  .页首 h1 {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: 1.7rem;
+    border: 0;
+  }
+
+  .计数 {
+    margin: 0;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+  }
+
+  /* 两行提示语可点：收起 / 展开对应书目 */
+  .折叠题 {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: 0 0;
+    color: inherit;
+    font: inherit;
+    line-height: 1.6;
+    cursor: pointer;
+  }
+
+  .折叠题::after {
+    content: '▾';
+    font-size: 0.8em;
+    line-height: 1;
+    transition: transform 160ms ease;
+  }
+
+  .折叠题[aria-expanded='false']::after {
+    transform: rotate(-90deg);
+  }
+
+  .折叠题:hover {
+    color: var(--fg);
+  }
+
+  .折叠题:focus-visible {
+    outline: 1px solid var(--fg-dim);
+    outline-offset: 4px;
+    border-radius: 2px;
+  }
+
+  /* hidden 必须压过 .网格 的 display:flex，否则收起无效 */
+  [data-fold-body][hidden] {
+    display: none !important;
+  }
+
+  .空状态 {
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+  }
+
+  /* ── 本地导入（阶段 E）────────────────────────────────── */
+  .导入钮 {
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    cursor: pointer;
+    background: 0 0;
+    border: 1px solid var(--fab-stroke);
+    border-radius: 999px;
+    margin-top: 10px;
+    padding: 7px 14px;
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  .导入钮:hover {
+    color: var(--fg);
+    border-color: var(--fg-dim);
+  }
+
+  .导入提示 {
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    margin: 8px 0 0;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .本地区 {
+    margin-top: 40px;
+  }
+
+  /* 本地书区与备案页脚之间的分隔线 */
+  .页脚分隔 {
+    border: 0;
+    border-top: 1px solid var(--hairline);
+    width: 64px;
+    margin: 44px auto 0;
+  }
+
+  .本地分隔 {
+    border: 0;
+    border-top: 1px solid var(--hairline);
+    width: 64px;
+    margin: 0 auto 28px;
+  }
+
+  /*
+    字号与页首的「在线阅读：x 篇」保持一致（用户 2026-10-22）
+    直接沿用 .计数 的那一套值，避免两处各写一份、以后又走样
+  */
+  .本地题 {
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    margin: 0 0 14px;
+    font-size: 0.85rem;
+  }
+
+  .本地占用 {
+    opacity: .8;
+  }
+
+
+
+
+  .网格 {
+    display: grid;
+    /*
+      **自适应列数**（用户 2026-10-16 要求"改小一点，比如一排四本"）：
+        · 关键不是"固定几列"，而是**卡片别太大 + 别浪费横向空间** ——
+          固定 3 列在宽屏上既空又大 ✗
+        · `minmax(230px, 1fr)` + `auto-fill`：能塞几列塞几列，每列至少 230px
+          → 1100px 宽 ≈ **4 列**（用户举的例子）✓
+          → 1680px 宽 ≈ **6 列**，卡片大小基本不变 ✓
+          → 手机 ~375px 自动变成 **1 列** ✓
+        · 比原来 16:9 时的 325px 封面**小了一圈** ✓
+    */
+    /*
+      **固定列宽 + 整组居中** —— 这是关键的一步（用户 2026-10-16 反馈"左右两边都有空缺"）。
+      为什么不用 `minmax(230px, 1fr)`：
+        `1fr` 会把轨道**拉伸铺满容器**，于是"有几本书"决定了卡片大小 ✗
+        —— 4 本书时每张 420px（太大），20 本书时又太窄 ✗ 尺寸不稳定。
+      固定 250px 列宽则**卡片大小恒定** ✓，能塞几列塞几列；
+      再用 `justify-content: center` 让**整组居中** →
+      书少时左右留白对称（看起来是"居中排版"而不是"右边缺一块"）✓
+      书多时自然铺满 ✓
+
+      ⚠️⚠️ 这里必须是 **`auto-fit` 而不是 `auto-fill`** —— 这一条我踩过：
+        `auto-fill` 会**保留空轨道**（4 本书也照样开出 6 条），轨道已铺满容器，
+        `justify-content: center` 就无从发挥 → 卡片被挤在左边 ✗
+        `auto-fit` 会**折叠**空轨道 → 只剩 4 条 → 真正居中 ✓
+        （轨道宽度是**固定 250px**、不是 `1fr`，所以折叠后卡片也不会被拉大 ✓）
+    */
+    /* grid → flex：换行后的末行也要居中（grid 的末行只能左对齐）*/
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+    gap: 30px 24px;
+  }
+
+  /* 每张卡片固定 250px；手机整行 */
+  .网格 > .格,
+  .网格 > .本地卡外 {
+    flex: 0 0 250px;
+    width: 250px;
+    min-width: 0;
+  }
+
+  @media (max-width: 560px) {
+    .网格 {
+      gap: 24px 18px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .列表页 {
+      padding: 68px 20px 72px;
+    }
+
+    .网格 {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 26px;
+    }
+  }
+</style>
+
+<script>
+  /*
+    本地书（阶段 E，2026-10-22）
+    · 数据只在本机（IndexedDB），服务端渲染不出来 → 全部由这里渲染
+    · 导入即解析并入库；解析失败只提示，不影响已有的书
+    · 卡片链接到 /read/local/?id=xxx（本地书专用阅读页）
+  */
+  import { 解析文件 } from '../../lib/本地解析';
+  import {
+    列出本地书,
+    取封面,
+    存本地书,
+    删本地书,
+    本地占用,
+    新书id,
+    字节文,
+    单本上限,
+  } from '../../lib/本地书库';
+
+  const 区 = document.querySelector<HTMLElement>('[data-local-area]');
+  const 列表 = document.querySelector<HTMLElement>('[data-local-list]');
+  const 占用文本 = document.querySelector<HTMLElement>('[data-local-size]');
+  const 输入 = document.querySelector<HTMLInputElement>('[data-import-file]');
+  const 打开钮 = document.querySelector<HTMLButtonElement>('[data-import-open]');
+  const 提示框 = document.querySelector<HTMLElement>('[data-import-tip]');
+
+  // 点「在线阅读 / 本地导入」两行提示语，收起或展开对应书目
+  document.querySelectorAll<HTMLButtonElement>('[data-fold]').forEach((钮) => {
+    const id = 钮.getAttribute('aria-controls');
+    const 体 = id ? document.getElementById(id) : null;
+    if (!体) return;
+    钮.addEventListener('click', () => {
+      const 将收起 = 钮.getAttribute('aria-expanded') === 'true';
+      钮.setAttribute('aria-expanded', String(!将收起));
+      体.hidden = 将收起;
+    });
+  });
+
+  let 封面URL们: string[] = [];
+
+  function 提示(文: string): void {
+    if (!提示框) return;
+    提示框.textContent = 文;
+    提示框.hidden = !文;
+  }
+
+  async function 重绘(): Promise<void> {
+    if (!列表 || !区) return;
+    const 书们 = await 列出本地书();
+    // 「本地导入：y 篇」（用户 2026-10-22：放在分隔线下方）
+    document.querySelectorAll<HTMLElement>('[data-local-count]').forEach((el) => {
+      el.textContent = String(书们.length);
+    });
+    // ⚠️ 不再整块隐藏 ✓ 分隔线与导入入口要一直看得见（用户要求）
+
+    列表.textContent = '';
+
+    // 上一轮生成的封面 URL 要回收，否则反复刷新会漏
+    for (const u of 封面URL们) URL.revokeObjectURL(u);
+    封面URL们 = [];
+
+    for (const 书 of 书们) {
+      /*
+        整张卡片可点（用户 2026-10-22：与在线阅读一致，点封面就进）
+        ⚠️ 删除按钮不能放进 <a> 里（交互元素嵌套非法）→ 放在外层 div
+      */
+      const 外壳 = document.createElement('div');
+      外壳.className = '本地卡外';
+      const 卡 = document.createElement('a');
+      卡.className = '本地卡';
+      卡.href = `/read/local/?id=${encodeURIComponent(书.id)}`;
+
+      // 封面：只有 epub 有；没有就用水印式占位（与站内卡片同一套形状）
+      const 封 = document.createElement('div');
+      封.className = '本地封';
+      if (书.有封面) {
+        const 图 = document.createElement('img');
+        图.alt = '';
+        try {
+          const blob = await 取封面(书.id);
+          if (blob) {
+            const url = URL.createObjectURL(blob);
+            封面URL们.push(url);
+            图.src = url;
+            封.append(图);
+          }
+        } catch {
+          /* 取不到就留占位 */
+        }
+      }
+      if (!封.firstChild) {
+        const 占 = document.createElement('span');
+        占.className = '本地占位';
+        占.textContent = (书.书名 || '?').trim().slice(0, 1);
+        封.append(占);
+      }
+      卡.append(封);
+
+      const 字 = document.createElement('div');
+      字.className = '本地字';
+
+      const 名 = document.createElement('div');
+      名.className = '本地书名';
+      名.textContent = 书.书名;
+      字.append(名);
+
+      const 元 = document.createElement('div');
+      元.className = '本地元';
+      元.textContent = [书.来源.toUpperCase(), 书.作者 || '', 字节文(书.大小)]
+        .filter(Boolean)
+        .join(' · ');
+      字.append(元);
+
+      const 删 = document.createElement('button');
+      删.type = 'button';
+      删.className = '本地删';
+      删.textContent = '删除';
+      删.addEventListener('click', async () => {
+        if (!confirm(`删除《${书.书名}》？本地记录会一起清掉。`)) return;
+        await 删本地书(书.id);
+        await 重绘();
+      });
+      卡.append(字);
+      外壳.append(卡, 删);
+      列表.append(外壳);
+    }
+  }
+
+  打开钮?.addEventListener('click', () => 输入?.click());
+
+  输入?.addEventListener('change', async () => {
+    const 文件们 = Array.from(输入.files ?? []);
+    输入.value = '';
+    if (!文件们.length) return;
+
+    for (const 文件 of 文件们) {
+      if (文件.size > 单本上限) {
+        提示(`《${文件.name}》太大（${字节文(文件.size)}），上限 40MB`);
+        continue;
+      }
+      提示(`正在导入《${文件.name}》……`);
+      try {
+        const 结果 = await 解析文件(文件);
+        if (!结果.章节.length) {
+          提示(`《${文件.name}》里没有解析出正文`);
+          continue;
+        }
+        await 存本地书({
+          id: 新书id(),
+          书名: 结果.书名,
+          作者: 结果.作者,
+          简介: 结果.简介,
+          来源: 结果.来源,
+          章节: 结果.章节,
+          封面: 结果.封面 ?? null,
+          样式: 结果.样式,
+          资源: 结果.资源,
+          大小: 文件.size,
+          时间: Date.now(),
+          原文: 结果.原文,
+        });
+      } catch (错) {
+        提示(`《${文件.name}》导入失败：${错 instanceof Error ? 错.message : String(错)}`);
+      }
+    }
+    提示('');
+    await 重绘();
+  });
+
+  void 重绘();
+</script>
+
+<style is:global>
+  /*
+    ⚠️ 这一段必须是 global（2026-10-22 用户截图：封面巨大、删除是白按钮）
+    本地卡片是 **JS 动态创建**的元素 ✗ 没有 Astro 的作用域属性
+    → 写在普通 <style> 里的规则一条都匹配不上 ✗
+    （和本地字体列表那次是同一个坑）
+    形状与站内 PostCard 对齐：3:4 封面 + 文字区
+  */
+  /*
+    ⚠️ 卡片宽度必须写在 global（2026-10-23 用户：封面又变大）
+    本地卡片是 JS 动态创建的，没有作用域属性 ✗ scoped 规则匹配不到 ✗
+    flex 下没有宽度约束 → 卡片撑满整行 → 封面巨大 ✗
+  */
+  .网格 > .格,
+  .网格 > .本地卡外 {
+    flex: 0 0 250px;
+    width: 250px;
+    min-width: 0;
+  }
+
+  @media (max-width: 640px) {
+    .网格 > .格,
+    .网格 > .本地卡外 {
+      flex: 0 0 100%;
+      width: 100%;
+    }
+  }
+
+  .本地卡外 {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .本地卡 {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    color: inherit;
+    text-decoration: none;
+    border-radius: 6px;
+    overflow: hidden;
+    transition: background-color 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  .本地卡:hover {
+    background: var(--bg-float);
+  }
+
+  .本地封 {
+    aspect-ratio: var(--cover-ratio);
+    background: var(--cover-ph-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .本地封 img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .本地占位 {
+    font-family: var(--font-title);
+    font-size: 3.2rem;
+    line-height: 1;
+    color: var(--cover-ph-fg);
+    user-select: none;
+  }
+
+  .本地字 {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 4px 18px;
+  }
+
+  .本地书名 {
+    color: var(--fg);
+    font-family: var(--font-title);
+    font-size: 1.25rem;
+    /* 站内标题是 <h2>（默认粗体），这里是 <div>（默认常规）→ 显式对齐 700 */
+    font-weight: 700;
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .本地元 {
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    line-height: 1.6;
+  }
+
+  .本地删 {
+    align-self: flex-start;
+    /* 颜色与「本地导入：x 篇」一致（都是 --fg-dim）——用户 2026-10-22 指出 */
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    cursor: pointer;
+    background: 0 0;
+    border: 0;
+    border-radius: 6px;
+    margin-top: 4px;
+    padding: 8px 10px;
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  /*
+    触摸设备上放大到 44px —— 手机上这个按钮原本很难点中
+    （44px 是点击目标的通行下限）
+  */
+  @media (pointer: coarse) {
+    .本地删 {
+      min-height: 44px;
+      padding: 12px 14px;
+      font-size: 14px;
+    }
+  }
+
+  /* 导入按钮与下方卡片之间的呼吸空间（用户 2026-10-22：原来贴在一起了）*/
+  .本地区 > .网格 {
+    margin-top: 24px;
+  }
+
+  .本地删:hover {
+    color: var(--fg);
+    background: var(--toc-hover-bg);
+  }
+</style>

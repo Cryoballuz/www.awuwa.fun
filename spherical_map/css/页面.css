@@ -1,0 +1,1661 @@
+/* 地图工具 · 第 0 步 · 页面样式
+ * 用色统一走 CSS 变量，方便以后接站点主题。
+ */
+/*
+ * 四套配色与站点 site/src/styles/tokens.css 同名对齐（paper / sepia / dark / auto）。
+ * 默认（未写 data-theme 时）保持原来的米黄护眼；index.html 的头部内联脚本
+ * 会在首次绘制前把 data-theme 写到 <html> 上，避免刷新时闪一下。
+ */
+:root {
+  --画布: #e6e1d3;   /* --bg-canvas */
+  --纸: #F5EFE0;     /* --bg-content：顶栏、底栏、面板 */
+  --浮: #faf6ee;     /* --bg-float：浮窗、右键菜单 */
+  --墨: #3A342A;     /* --fg */
+  --墨淡: #756C5D;   /* --fg-dim */
+  --线: #E2D9C4;     /* --hairline */
+  --强调: #9a2f29;   /* --accent */
+  --遮罩色: #9a2f29;
+  --遮罩透明: .30;
+  --选中底: rgba(154, 47, 41, .10);
+  --多选底: rgba(154, 47, 41, .06);
+  --投放底: rgba(154, 47, 41, .12);
+  --钮底: rgba(237, 228, 210, .95);  /* --fab-bg */
+  --钮线: #D5C9AE;   /* --fab-stroke */
+  --钮墨: #6B6250;   /* --fab-fg */
+  --面: #faf6ee;   /* 浮层（浮窗 / 右键菜单 / 悬停） */
+  --悬停: #EDE5D1;   /* --toc-hover-bg */
+  --危险: #a33a2a;
+  --危险悬停: #8d3023;
+  --危险字: #fff;
+  --危险墨: #9a2f29;
+
+  /* 画布固定中性灰（GPlates 那种），不跟主题走：
+     否则深色主题下地图整块变黑、geojson 线还会反白。 */
+  --图布: #c9c9c9;
+  --图线: #9e9e9e;
+  --图墨: #2b2723;
+  --图淡: #6a6a6a;
+  --图纸: #f3f3f3;
+}
+
+:root[data-theme="paper"],
+:root[data-theme="auto"] {
+  --画布: #ebecf0;
+  --纸: #FAFAF8;
+  --浮: #ffffff;
+  --墨: #1A1A1A;
+  --墨淡: #747470;
+  --线: #E5E5E0;
+  --强调: #2f60bf;
+  --遮罩色: #2f60bf;
+  --遮罩透明: .30;
+  --选中底: rgba(47, 96, 191, .10);
+  --多选底: rgba(47, 96, 191, .06);
+  --投放底: rgba(47, 96, 191, .12);
+  --钮底: rgba(240, 240, 236, .95);
+  --钮线: #D8D8D2;
+  --钮墨: #5B5B55;
+  --面: #ffffff;
+  --悬停: #F0F0EC;
+  --危险: #b23a2e;
+  --危险悬停: #972d22;
+  --危险字: #fff;
+  --危险墨: #b23a2e;
+}
+
+:root[data-theme="dark"] {
+  --画布: #121212;
+  --纸: #1A1A1A;
+  --浮: #262626;
+  --墨: #C8C8C8;
+  --墨淡: #7C7C7C;
+  --线: #2A2A2A;
+  --强调: #7FA8D9;
+  --遮罩色: #2f60bf;
+  --遮罩透明: .30;
+  --选中底: rgba(127, 168, 217, .16);
+  --多选底: rgba(127, 168, 217, .09);
+  --投放底: rgba(127, 168, 217, .22);
+  --钮底: rgba(42, 42, 42, .95);
+  --钮线: #3A3A3A;
+  --钮墨: #A0A0A0;
+  --面: #262626;
+  --悬停: #1C1C1C;
+  /* 深色主题是蓝黑配色：删除/清除等动作也用钢蓝，避免满屏红色控件 */
+  --危险: #4e6d91;
+  --危险悬停: #5d7fa6;
+  --危险字: #f2f6fb;
+  --危险墨: #a8c6ea;
+}
+
+/* auto：浅色跟纸白，深色覆写（与站点 tokens.css 同一写法） */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --画布: #121212;
+    --纸: #1A1A1A;
+    --浮: #262626;
+    --墨: #C8C8C8;
+    --墨淡: #7C7C7C;
+    --线: #2A2A2A;
+    --强调: #7FA8D9;
+    --遮罩色: #2f60bf;
+    --遮罩透明: .30;
+    --选中底: rgba(127, 168, 217, .16);
+    --多选底: rgba(127, 168, 217, .09);
+    --投放底: rgba(127, 168, 217, .22);
+    --钮底: rgba(42, 42, 42, .95);
+    --钮线: #3A3A3A;
+    --钮墨: #A0A0A0;
+    --面: #262626;
+    --悬停: #1C1C1C;
+    --危险: #4e6d91;
+    --危险悬停: #5d7fa6;
+    --危险字: #f2f6fb;
+    --危险墨: #a8c6ea;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  background: var(--画布);
+  margin: 0;
+  height: 100%;
+  background: var(--纸);
+  color: var(--墨);
+  font: 14px/1.6 system-ui, -apple-system, "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── 顶部工具条 ── */
+.条 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--线);
+  background: var(--纸);
+  flex-wrap: wrap;
+}
+
+.标 {
+  font-size: 14px;
+  letter-spacing: .02em;
+  margin-right: 6px;
+}
+
+/* 站点内返回键：视觉照阅读器 BackLink，只换成地图工具自己的字体变量 */
+.返回键 {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0;
+  margin-right: 6px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--墨淡);
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1;
+  text-decoration: none;
+  transition: color 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+:root[data-嵌站] .返回键 { display: inline-flex; }
+:root[data-嵌站] .标 { display: none; }
+
+.返回键:hover,
+.返回键:focus-visible { color: var(--墨); }
+
+.返回键:focus-visible {
+  outline: 2px solid var(--强调);
+  outline-offset: 4px;
+}
+
+.返回键 .箭头 {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+@media (max-width: 640px) {
+  :root[data-嵌站] .返回键 { display: none; }
+}
+
+.钮 {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  background: var(--纸);
+  color: var(--墨);
+  font: inherit;
+  cursor: pointer;
+}
+
+.钮:hover { border-color: var(--强调); }
+
+.隔 {
+  width: 1px;
+  height: 22px;
+  background: var(--线);
+  margin: 0 4px;
+}
+
+.参 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--墨淡);
+}
+.参[hidden] { display: none; }
+
+/* 经纬度要能看出小数点后面还有一长串（不要求全显示） */
+#经度,
+#纬度 {
+  width: 96px;
+}
+
+#样例 {
+  max-width: 112px;
+}
+
+/* 其余数值框窄一点，保证整条工具条在 1400 宽时能一行放下 */
+#角径,
+#旋转,
+#弯曲,
+#吸附,
+#倍率 {
+  /* 数字框右侧有步进箭头，太窄会把最后一位数字盖住 */
+  width: 70px;
+}
+
+.参 input {
+  width: 74px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  background: var(--纸);
+  color: var(--墨);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 数字框：原生步进器在深色下是纯白三角，没法单独上色；
+   这里换成背景渐变的 ▲▼，颜色跟主题的 --钮墨 走。 */
+.参 input[type="number"] {
+  padding-right: 22px;
+  background-image:
+    linear-gradient(135deg, transparent 50%, var(--钮墨) 50%),
+    linear-gradient(-135deg, transparent 50%, var(--钮墨) 50%),
+    linear-gradient(45deg, transparent 50%, var(--钮墨) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--钮墨) 50%);
+  background-position: right 12px top 6px, right 6px top 6px, right 12px bottom 6px, right 6px bottom 6px;
+  background-size: 6px 6px;
+  background-repeat: no-repeat;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.参 input[type="number"]::-webkit-outer-spin-button,
+.参 input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.单 { color: var(--墨淡); }
+
+/* 下拉框和数字框长得一样（原来用系统样式，一眼看出不一致） */
+.选 {
+  height: 30px;
+  padding: 0 26px 0 8px;
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  background-color: var(--纸);
+  color: var(--墨);
+  font: inherit;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--墨淡) 50%),
+                    linear-gradient(135deg, var(--墨淡) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 13px, calc(100% - 9px) 13px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.选:focus-visible {
+  outline: 2px solid var(--强调);
+  outline-offset: 1px;
+}
+
+/* ── 画布 ── */
+.舞台 {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--图布);
+}
+
+/* 地球仪：圆盘里保持中性灰，圆盘外的「太空」跟主题走（深色主题下就是深空）。
+   --球径 由 画立即() 按 球基准()×倍率 写成 px。 */
+.舞台.球 {
+  background: radial-gradient(circle at 50% 50%,
+    var(--图布) 0,
+    var(--图布) calc(var(--球径, 1px) - 0.5px),
+    var(--画布) calc(var(--球径, 1px) + 0.5px));
+}
+
+/* 测距浮窗：跟着折线末端走，只读不挡鼠标 */
+.测距浮窗 {
+  position: absolute;
+  z-index: 14;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--线);
+  border-radius: 8px;
+  background: var(--面);
+  color: var(--墨);
+  box-shadow: 0 4px 14px rgba(26, 26, 26, .18);
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.测距浮窗[hidden] { display: none; }
+
+.测距名 {
+  color: var(--墨淡);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+#测距值 {
+  color: var(--强调);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 画布绝对定位：否则 canvas 的 width/height 属性（乘过 dpr）会撑大网格行，
+   改窗口大小时把底栏顶出去，而且越改越大。 */
+
+#底图,
+#画布,
+#套索画布,
+.GL直显层 {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 地球仪的面/线 GL 画布直接叠在底图与主画布之间，省掉两次全画布 drawImage。
+   它们只负责像素，不接收指针；层序由 DOM 顺序固定为 底图 < 面 < 线 < 画布。 */
+.GL直显层 {
+  pointer-events: none;
+  background: transparent;
+}
+
+/* 套索轨迹单独一层：拖动时只清/画这一层，不重绘整张地图 */
+#套索画布 {
+  pointer-events: none;
+}
+
+/* 底图在下面一层，负责承载世界图；画布保持透明，只画线、点、选中框 */
+#底图 {
+  /* 透明：让舞台的「画布灰」透出来，底图只负责贴图 */
+  background: transparent;
+  pointer-events: none;
+}
+
+#画布 {
+  touch-action: none;
+  cursor: grab;
+}
+
+/* 底图那一行只在有图时出现 */
+/* ── 右下角圆加号（照阅读器的悬浮圆钮：44 圆、纸底、细边、轻投影）── */
+/* 尺寸与位置照阅读器的悬浮圆钮（--fab-size: 44px、--fab-inset: 16px）
+   字形改用 SVG 两条线，保证正好在圆心（文字 "+" 受字体行高影响会偏） */
+.加号 {
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  z-index: 20;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--线);
+  border-radius: 50%;
+  background: var(--钮底);
+  box-shadow: 0 2px 8px rgba(43, 39, 35, 0.10);
+  color: var(--墨淡);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms ease, color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.加号 .十字 {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.加号:hover { color: var(--墨); background: var(--面); box-shadow: 0 3px 12px rgba(58, 52, 42, 0.16); }
+.加号[aria-expanded="true"] { transform: rotate(45deg); color: var(--强调); }
+
+/* 三横钮和加号一致：展开时转 45°，三条横线收成一个叉 */
+#图层钮[aria-expanded="true"] { transform: rotate(45deg); background: var(--悬停); color: var(--墨); }
+.加号:focus-visible { outline: 2px solid var(--强调); outline-offset: 3px; }
+
+/* ── 配色钮（照站点左下角的「色」圆钮；内部改用调色板图案）── */
+.加号.色钮 {
+  left: calc(env(safe-area-inset-left, 0px) + 16px);
+  right: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
+}
+
+.调色板图 { width: 19px; height: 19px; }
+
+/* 展开时不转 45°（调色板转了就不像调色板） */
+#色钮[aria-expanded="true"] { transform: none; background: var(--悬停); color: var(--墨); }
+
+/* 帮助钮：配色钮正上方，间距与「铅笔钮→加号钮」一致（44 + 12） */
+.加号.帮助浮钮 {
+  left: calc(env(safe-area-inset-left, 0px) + 16px);
+  right: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px + 44px + 12px);
+  z-index: 20;   /* 高过左侧绘图栏；配色浮窗 z21 仍能盖住它 */
+}
+/* 问号不要跟着加号一起转 45° */
+#帮助钮[aria-expanded="true"] { transform: none; background: var(--悬停); color: var(--墨); }
+
+/* 全局设定：配色钮正右方，间距同为 44 + 12；常态 2/3 不透明 */
+.加号.设置钮 {
+  left: calc(env(safe-area-inset-left, 0px) + 16px + 44px + 12px);
+  right: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
+  opacity: 0.667;
+}
+.加号.设置钮:hover,
+.加号.设置钮:focus-visible { opacity: 1; }
+#设置钮[aria-expanded="true"] { transform: none; background: var(--悬停); color: var(--墨); }
+/* 地球仪 1.5 倍：27px；线宽按 18→27 反向缩放，视觉上仍与调色板图标一致 */
+.加号 .地球图 { width: 27px; height: 27px; stroke-width: 1.2; }
+.问号字 {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+/* 浮窗：按钮正上方 10px；站点原式按 fab-size 算会压住上移过的按钮，这里修正 */
+.配色浮窗 {
+  position: fixed;
+  left: calc(env(safe-area-inset-left, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px + 44px + 10px);
+  z-index: 21;
+  min-width: 132px;
+  padding: 6px;
+  background: var(--面);
+  box-shadow: 0 8px 24px rgba(43, 39, 35, 0.14);
+  border-radius: 10px;
+  overscroll-behavior: contain;
+}
+
+.配色浮窗[hidden] { display: none; }
+
+.配色项 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.配色项:hover { background: var(--悬停); }
+
+.配色项 input {
+  accent-color: var(--强调);
+  margin: 0;
+  cursor: pointer;
+}
+
+.配色名 { font-size: 13px; color: var(--墨); }
+
+/* ── 浮窗：一张干净的竖排菜单，不做胶囊按钮 ── */
+.浮窗 {
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
+  z-index: 21;
+  width: 190px;
+  /* 左右不留内边距：菜单行要抵满整个浮窗宽度，鼠标左右移都不容易掉出去 */
+  padding: 8px 0 6px;
+  border: 1px solid var(--线);
+  border-radius: 12px;
+  background: var(--面);
+  box-shadow: 0 8px 24px rgba(43, 39, 35, 0.14);
+  font-size: 13px;
+}
+
+.浮窗[hidden] { display: none; }
+
+.浮窗首 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 14px 6px;
+}
+
+.浮窗题 { font-size: 13px; font-weight: 600; color: var(--墨淡); letter-spacing: 0.06em; }
+
+.浮窗关 {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--墨淡);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.浮窗关:hover { color: var(--墨); background: var(--悬停); }
+
+.菜单 { display: flex; flex-direction: column; }
+
+.菜单项 {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--墨);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.菜单项:hover { background: var(--悬停); }
+.菜单项.灰,
+.菜单项:disabled { color: var(--墨淡); opacity: 0.55; cursor: default; }
+.菜单项.灰:hover,
+.菜单项:disabled:hover { background: none; }
+.菜单项.危险项 {
+  margin-top: 4px;
+  padding-top: 9px;
+  color: var(--危险墨, var(--危险));
+  border-top: 1px solid var(--线);
+  border-radius: 0;
+}
+.菜单项.危险项:disabled { color: var(--墨淡); }
+.菜单箭头 { color: var(--墨淡); font-size: 14px; }
+
+/* ── 导出 PNG：世界图与选中对象共用，固定居中 ── */
+.PNG面板 {
+  left: 50%;
+  top: 50%;
+  right: auto;
+  bottom: auto;
+  z-index: 26;
+  transform: translate(-50%, -50%);
+  width: min(300px, calc(100vw - 32px));
+}
+.PNG体 { display: flex; flex-direction: column; gap: 9px; padding: 0 14px 12px; }
+.PNG行 { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--墨); }
+.PNG行 span { flex: 0 0 42px; color: var(--墨淡); }
+.PNG行 input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  background: var(--面);
+  color: var(--墨);
+  font: inherit;
+}
+.PNG行 em { flex: 0 0 auto; color: var(--墨淡); font-style: normal; font-size: 12px; }
+.PNG预览框 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 112px;
+  max-height: 190px;
+  overflow: hidden;
+  border: 1px solid var(--线);
+  border-radius: 8px;
+  background-color: var(--面);
+  background-image:
+    linear-gradient(45deg, var(--悬停) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--悬停) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--悬停) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--悬停) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+.PNG预览 {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 188px;
+  object-fit: contain;
+}
+.PNG主 {
+  margin-top: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--墨);
+  color: var(--面);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.PNG主:hover { filter: brightness(1.08); }
+.PNG主:disabled { opacity: 0.55; cursor: default; }
+
+/* 二级菜单：鼠标移到「内置示例」上就向左展开 */
+.子菜单 {
+  display: none;
+  position: absolute;
+  right: 100%;
+  top: -6px;
+  min-width: 132px;
+  /* 左右内边距归零：二级菜单的行也要抵满自己的宽度（同浮窗的做法） */
+  padding: 6px 0;
+  border: 1px solid var(--线);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--面);
+  box-shadow: 0 6px 18px rgba(43, 39, 35, 0.12);
+}
+
+.有子:hover > .子菜单,
+.有子:focus-within > .子菜单,
+.有子 > .子菜单.开 { display: block; }
+
+/*
+  二级菜单必须**紧贴**浮窗左缘（right: 100%，不留缝）：
+  留 4px 缝时鼠标慢一点就会掉进缝里，`.有子:hover` 立刻失效 → 二级菜单提前关闭（用户 2026-11-01 报）。
+  同时菜单行改成抵满浮窗宽度（浮窗左右 padding 归零、行内自己留 14px），
+  鼠标从行首走到行尾都还在判定区内。
+*/
+#画布:active { cursor: grabbing; }
+
+.空态 {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--墨淡);
+  pointer-events: none;
+}
+
+.空态[hidden] { display: none; }
+
+/* ── 诊断面板 ── */
+.诊断 {
+  display: flex;
+  gap: 18px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--线);
+  background: var(--纸);
+  color: var(--墨淡);
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.诊断[hidden] { display: none; }
+
+.诊断 b {
+  color: var(--墨);
+  font-weight: 600;
+}
+
+.诊断 .好 { color: #2f6b3a; }
+.诊断 .差 { color: #a33a2a; }
+
+/* ══ 图层 ══════════════════════════════════════════ */
+
+/* 「三条横线」的图层按钮：位置与阅读器的「字」一致（右上、距边 16px） */
+.加号.顶上 {
+  top: calc(env(safe-area-inset-top, 0px) + 16px);
+  bottom: auto;
+}
+
+.三横 {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.7;
+}
+
+.图层面板 {
+  position: fixed;
+  right: 0;
+  top: 47px;                 /* 顶栏下沿 */
+  bottom: var(--底栏高, 26px);   /* 诊断栏上沿（JS 会按实际高度写入） */
+  width: 268px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  /* 右边栏不是浮窗：贴住右边缘、只用一条左边线分隔，不做圆角/投影 */
+  padding: 6px 0 10px;       /* 标题行已删，按钮条直接贴顶 */
+  background: var(--纸);
+  border-left: 1px solid var(--线);
+}
+
+/* display:flex 会盖掉 UA 的 [hidden]{display:none}，必须显式再写一条 */
+.图层面板[hidden] { display: none; }
+
+.层头 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 12px 6px;
+}
+
+.层题 {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--墨);
+}
+
+.层具 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--线);
+}
+
+.层具 .图标钮[hidden] { display: none; }
+
+/* 搜索态：新建按钮旋转成关闭叉，右侧整行让给输入框 */
+#层新建 > svg { transition: transform 0.15s ease; }
+#层新建.搜索关闭 {
+  color: var(--强调);
+  background: var(--选中底);
+}
+#层新建.搜索关闭 > svg { transform: rotate(45deg); }
+
+.层搜索行 {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.层搜索行[hidden] { display: none; }
+
+.层搜索行 input {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  outline: none;
+}
+
+.层搜索行 input:focus { border-color: var(--强调); }
+.层搜索行 input::placeholder { color: var(--墨淡); opacity: 0.7; }
+.层搜索行 input::-webkit-search-cancel-button { display: none; }
+
+.列钮 {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.列钮:hover { border-color: var(--强调); color: var(--强调); }
+.列钮.危险:hover { border-color: var(--危险); color: var(--危险); }
+
+.层列表 {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.层行 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--墨);
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+
+.层行:hover { background: var(--悬停); }
+.层行.选中 {
+  background: var(--选中底);
+  border-left-color: var(--强调);
+}
+
+.眼 {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--墨淡);
+  background: none;
+  border: 1px solid var(--线);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.层名 {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.层类 {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--墨淡);
+}
+
+.层空 {
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--墨淡);
+  line-height: 1.6;
+}
+
+.层开关 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  color: var(--墨);
+  border-top: 1px solid var(--线);
+  cursor: pointer;
+}
+
+.层小标题 {
+  padding: 8px 12px 2px;
+  font-size: 11.5px;
+  color: var(--墨淡);
+  border-top: 1px solid var(--线);
+  margin-top: 4px;
+}
+
+.层滑行 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--墨淡);
+}
+
+.层滑名 { flex: 0 0 36px; }
+
+.层滑行 .滑 {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--强调);
+}
+
+.层滑行 b {
+  flex: 0 0 42px;
+  text-align: right;
+  font-weight: 500;
+  color: var(--墨);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 洋葱皮的开关态 */
+.列钮.开关[aria-pressed='true'] {
+  border-color: var(--强调);
+  color: var(--强调);
+  background: var(--选中底);
+}
+
+/* 底部两个滑块区 */
+.层调 {
+  border-top: 1px solid var(--线);
+  padding: 4px 0 6px;
+}
+
+/* 右键菜单 */
+.层右键 {
+  position: absolute;
+  z-index: 40;
+  min-width: 108px;
+  padding: 5px 0;
+  background: var(--面);
+  border: 1px solid var(--线);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(43, 39, 35, 0.14);
+}
+
+.层右键[hidden] { display: none; }
+.层右键 button[hidden] { display: none; }
+
+.层右键 button {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--墨);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.层右键 button:hover { background: var(--悬停); }
+.层右键 button:disabled { color: var(--墨淡); opacity: 0.55; cursor: default; }
+.层右键 button:disabled:hover { background: none; }
+
+/* 网页风格弹窗：重命名与二次确认共用，颜色全部跟主题变量走 */
+.网页弹窗 {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.34);
+}
+.网页弹窗[hidden] { display: none; }
+.网页弹窗框 {
+  width: min(360px, calc(100vw - 32px));
+  margin: 0;
+  padding: 18px 18px 14px;
+  color: var(--墨);
+  background: var(--面);
+  border: 1px solid var(--线);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.24);
+}
+.网页弹窗题 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--墨);
+}
+.网页弹窗题[hidden],
+.网页弹窗文[hidden],
+.网页弹窗输入行[hidden],
+.网页弹窗字号行[hidden] { display: none; }
+.网页弹窗文 {
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.网页弹窗输入行 {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.网页弹窗输入名 {
+  font-size: 12px;
+  color: var(--墨淡);
+}
+.网页弹窗输入 {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  font: inherit;
+  outline: none;
+}
+.网页弹窗输入:focus { border-color: var(--强调); }
+.网页弹窗字号行 {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.网页弹窗字号 {
+  display: flex;
+  gap: 6px;
+}
+.网页弹窗字号 button {
+  flex: 1 1 0;
+  height: 30px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.网页弹窗字号 button:hover { border-color: var(--强调); }
+.网页弹窗字号 button[aria-pressed='true'] {
+  color: var(--面);
+  background: var(--强调);
+  border-color: var(--强调);
+}
+.网页弹窗钮行 {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.网页弹窗钮 {
+  height: 30px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.网页弹窗钮:hover { border-color: var(--强调); }
+.网页弹窗钮:focus-visible,
+.网页弹窗输入:focus-visible,
+.网页弹窗字号 button:focus-visible {
+  outline: 2px solid var(--强调);
+  outline-offset: 2px;
+}
+.网页弹窗钮.主 {
+  color: var(--面);
+  background: var(--强调);
+  border-color: var(--强调);
+}
+.网页弹窗钮.主:hover { filter: brightness(1.08); }
+.网页弹窗钮.危险 {
+  color: var(--危险字);
+  background: var(--危险);
+  border-color: var(--危险);
+}
+.网页弹窗钮.危险:hover {
+  background: var(--危险悬停);
+  border-color: var(--危险悬停);
+}
+
+/* ── 帮助 / 快捷键 ── */
+.帮助浮窗 {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.34);
+}
+.帮助浮窗[hidden] { display: none; }
+.帮助框 {
+  width: min(520px, calc(100vw - 32px));
+  max-height: min(760px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--墨);
+  background: var(--面);
+  border: 1px solid var(--线);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+.帮助头 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px 8px;
+}
+.帮助题 {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--墨);
+}
+.帮助列表 {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 8px;
+}
+.帮助组题 {
+  margin: 10px 0 3px;
+  color: var(--墨淡);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.帮助组题:first-child { margin-top: 2px; }
+.帮助行 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  border-top: 1px solid var(--线);
+}
+.帮助名 {
+  padding: 7px 0;
+  color: var(--墨);
+  font-size: 12.5px;
+}
+.帮助键们 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.帮助键 {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.帮助键:hover { border-color: var(--强调); }
+.帮助键.录制中 {
+  color: var(--面);
+  background: var(--强调);
+  border-color: var(--强调);
+}
+.帮助键.固定 {
+  color: var(--墨淡);
+  background: transparent;
+  border-style: dashed;
+  cursor: default;
+}
+.帮助键.固定:hover { border-color: var(--线); }
+.帮助脚 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--线);
+}
+.帮助状态 {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--墨淡);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.帮助动作钮 {
+  height: 28px;
+  padding: 0 12px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.帮助动作钮:hover { border-color: var(--强调); }
+.帮助动作钮.主 {
+  color: var(--面);
+  background: var(--强调);
+  border-color: var(--强调);
+}
+.帮助动作钮.主:hover { filter: brightness(1.08); }
+.帮助框 button:focus-visible {
+  outline: 2px solid var(--强调);
+  outline-offset: 2px;
+}
+
+/* ── 全局设定 ── */
+.设置浮窗 {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.34);
+}
+.设置浮窗[hidden] { display: none; }
+.设置框 {
+  width: min(430px, calc(100vw - 32px));
+  max-height: min(720px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--墨);
+  background: var(--面);
+  border: 1px solid var(--线);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+.设置头 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px 8px;
+}
+.设置题 {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--墨);
+}
+.设置体 {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 6px;
+}
+.设置区 {
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--线);
+}
+.设置区:first-child { border-top: 0; padding-top: 2px; }
+.设置组题 {
+  margin: 0 0 8px;
+  color: var(--墨淡);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+}
+.设置行 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--墨);
+  font-size: 13px;
+}
+.设置区 .设置行 + .设置行 { margin-top: 9px; }
+.设置输入组 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--墨淡);
+  font-size: 12px;
+}
+.设置输入组 input {
+  width: 112px;
+  height: 30px;
+  padding: 0 8px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.设置输入组 input:focus { border-color: var(--强调); }
+.设置输入组 select {
+  width: 112px;
+  height: 30px;
+  padding: 0 6px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+.设置输入组 select:focus { border-color: var(--强调); }
+.设置输入组 em { font-style: normal; }
+.设置网格 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 14px;
+}
+.设置勾 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--墨);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.设置勾 input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--强调);
+  cursor: pointer;
+}
+.设置勾 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.设置脚 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--线);
+}
+.设置状态 {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--墨淡);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.设置动作钮 {
+  height: 28px;
+  padding: 0 14px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.设置动作钮:hover { border-color: var(--强调); }
+.设置动作钮.主 {
+  color: var(--面);
+  background: var(--强调);
+  border-color: var(--强调);
+}
+.设置动作钮.主:hover { filter: brightness(1.08); }
+.设置框 button:focus-visible,
+.设置输入组 input:focus-visible,
+.设置勾 input:focus-visible {
+  outline: 2px solid var(--强调);
+  outline-offset: 2px;
+}
+
+/* 圆钮要压在面板之上 */
+.加号 { z-index: 40; }
+
+
+/* ── 图标钮（新建 / 洋葱皮）── */
+.图标钮 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--墨淡);
+  cursor: pointer;
+}
+
+.图标钮 > svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.图标钮:hover {
+  background: var(--悬停);
+  color: var(--墨);
+}
+
+/* 洋葱皮：关闭时淡，开启时加深 */
+.图标钮.开关[aria-pressed='true'] {
+  color: var(--强调);
+  background: var(--选中底);
+}
+
+.图标钮.开关[aria-pressed='false'] {
+  color: var(--墨淡);
+  opacity: 0.55;
+}
+
+/* 拖动排序：被拖的那行淡一点，插入位置画一条线 */
+.层行.拖动中 { opacity: 0.5; }
+.层行.插入上 { box-shadow: inset 0 2px 0 var(--强调); }
+.层行.插入下 { box-shadow: inset 0 -2px 0 var(--强调); }
+
+
+/* ── 悬停提示气泡（替代慢吞吞的系统 title）── */
+.提示 {
+  position: fixed;
+  z-index: 60;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(58, 52, 42, 0.92);
+  color: #F5EFE0;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(26, 26, 26, .18);
+}
+
+/* ── 图层行 / 组头：名称占满，眼睛在右 ── */
+.层行 .眼,
+.层组行 .眼 {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--墨);
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.层行 .眼 > svg,
+.层组行 .眼 > svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.层行 .眼:hover,
+.层组行 .眼:hover { background: var(--悬停); opacity: 1; }
+.层行 .眼.闭,
+.层组行 .眼.闭 { opacity: 0.45; }
+.层行 .眼.闭 > svg,
+.层组行 .眼.闭 > svg { stroke-dasharray: none; }
+.层组行 .眼:disabled { opacity: 0.25; cursor: default; background: none; }
+
+/* ══ 左侧绘图工具栏 ══════════════════════════════════════ */
+
+/* 铅笔钮：位置照阅读器「节」——右下、加号正上方一格（44 + 12） */
+.加号.画笔钮 {
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
+}
+
+/* 铅笔不跟着加号转 45°：转了就不像铅笔了，展开态只改底色 */
+#绘图钮[aria-expanded="true"] { transform: none; background: var(--悬停); color: var(--墨); }
+
+/* 铅笔钮常态 66.7% 不透明，避免图层栏打开时把底部滑块数值完全挡住 */
+#绘图钮 { opacity: 0.667; }
+#绘图钮:hover, #绘图钮:focus-visible { opacity: 1; }
+
+/* 和右侧图层栏同高同色，只是窄得多 */
+.绘图面板 {
+  position: fixed;
+  left: 0;
+  top: 47px;
+  bottom: var(--底栏高, 26px);
+  width: 48px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0;
+  background: var(--纸);
+  border-right: 1px solid var(--线);
+}
+
+.绘图面板[hidden] { display: none; }
+
+.绘具 {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--墨淡);
+  cursor: pointer;
+}
+
+.绘具 svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.绘具:hover { color: var(--墨); }
+.绘具[aria-pressed="true"] { color: var(--强调); }
+
+/* ══ 调色板 ══════════════════════════════════════════ */
+.调色板 {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  width: 288px;
+  padding: 10px 12px 12px;
+  background: var(--面);
+  border: 1px solid var(--线);
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(43, 39, 35, 0.28);
+}
+.调色板[hidden] { display: none; }
+.色头 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.色头 strong { font-size: 13px; color: var(--墨); letter-spacing: 0.04em; }
+.色头 strong[hidden],
+.面名行[hidden] { display: none; }
+.面名行 {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--墨);
+}
+.面名行 input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 27px;
+  padding: 0 7px;
+  color: var(--墨);
+  background: var(--纸);
+  border: 1px solid var(--线);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.面名行 input:focus { border-color: var(--强调); }
+.面名行 input::placeholder { color: var(--墨淡); opacity: .7; }
+#色盘 { display: block; margin: 0 auto; cursor: crosshair; touch-action: none; }
+.色值行 { margin-top: 8px; }
+.色值行 label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--墨淡); }
+.色值行 input {
+  width: 96px; height: 26px; padding: 0 8px; font: inherit; font-size: 12px;
+  color: var(--墨); background: var(--纸); border: 1px solid var(--线); border-radius: 6px;
+}
+.色比 { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--墨淡); }
+.色比项 { display: flex; align-items: center; gap: 6px; }
+.色块 { display: inline-block; width: 34px; height: 20px; border: 1px solid var(--线); border-radius: 4px; }
+.色记 { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; min-height: 22px; }
+.色记 button { width: 22px; height: 22px; padding: 0; border: 1px solid var(--线); border-radius: 4px; cursor: pointer; }
+.色脚 { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.色垫 { flex: 1 1 auto; }
+.色脚 button {
+  height: 28px; padding: 0 12px; font: inherit; font-size: 12px; color: var(--墨);
+  background: var(--纸); border: 1px solid var(--线); border-radius: 7px; cursor: pointer;
+}
+.色脚 button:hover { border-color: var(--强调); color: var(--强调); }
+.色脚 button.主 { border-color: var(--强调); color: var(--强调); }
+
+.层行.多选 { background: var(--多选底); }
+.层行.选中.多选 { background: var(--选中底); }
+
+/* 图层分组标题：可展开/收起，也是拖动投放目标 */
+.层组行 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--墨);
+  cursor: pointer;
+  border-top: 1px solid var(--线);
+  margin-top: 4px;
+}
+.层组行:hover { background: var(--悬停); }
+.层组行.选中 { background: var(--选中底); box-shadow: inset 2px 0 0 var(--强调); }
+.层组行.拖动中 { opacity: 0.5; }
+.层组行.插入上 { box-shadow: inset 0 2px 0 var(--强调); }
+.层组行.插入下 { box-shadow: inset 0 -2px 0 var(--强调); }
+.层组行.投放 {
+  background: var(--投放底);
+  box-shadow: inset 0 0 0 2px var(--强调);
+}
+.组折 {
+  flex: 0 0 auto;
+  width: 12px;
+  text-align: center;
+  color: var(--墨淡);
+  font-size: 11px;
+}
+.组名 {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.组数 {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--墨淡);
+}
+.层行.组内 { padding-left: 30px; }
+
+.层组 { padding: 6px 12px 3px; font-size: 11px; color: var(--墨淡); border-top: 1px solid var(--线); margin-top: 4px; }

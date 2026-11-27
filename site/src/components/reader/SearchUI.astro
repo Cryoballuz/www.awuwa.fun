@@ -1,0 +1,61 @@
+---
+/**
+ * 搜索界面（页内搜索 3.9 / 全站搜索 3.10 共用）
+ * ============================================================================
+ *
+ * 用户硬要求：两处的**触发方式、界面、按钮位置都要一样**。
+ * 所以标记与样式都只写这一份，两个页面都用这个组件。
+ *
+ * `模式` 只做一件事：决定要不要那层**看不见的点击拦截层**。
+ *   · 页内（阅读器）：不要 —— 点阅读区收起是 3.9 定的行为，阅读区必须收得到点击
+ *   · 全站（阅读列表页）：**要** —— 用户明确要求
+ *     「点搜索界面外只是收起界面，注意不要点到下面的书籍之类的，防止额外触发」
+ *     没有拦截层的话，点空白处会**点穿**到底下的书籍卡片，直接跳走 ✗
+ */
+import '../../styles/搜索.css';
+
+interface Props {
+  模式: '页内' | '全站';
+}
+const { 模式 } = Astro.props;
+---
+
+{模式 === '全站' && <div class="搜索拦截层" data-search-backdrop hidden></div>}
+
+  <!-- ① 底部搜索框：输入 + 「第 N / 共 M」+ 上一个 / 下一个 -->
+  <div class="搜索条" data-search-bar data-搜索模式={模式} role="search" aria-label={模式 === '页内' ? '页内搜索' : '全站搜索'} hidden>
+    <input
+      type="search"
+      class="搜索输入"
+      data-search-input
+      placeholder="在本文中搜索…"
+      aria-label="在本文中搜索"
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <span class="搜索计数" data-search-count aria-live="polite"></span>
+    <button type="button" class="搜索小钮" data-search-prev aria-label="上一个匹配（Shift+Ctrl+G）">
+      <span aria-hidden="true">↑</span>
+    </button>
+    <button type="button" class="搜索小钮" data-search-next aria-label="下一个匹配（Ctrl+G）">
+      <span aria-hidden="true">↓</span>
+    </button>
+    <button type="button" class="关闭" data-search-close aria-label="关闭搜索">
+      <span aria-hidden="true">×</span>
+    </button>
+  </div>
+
+  <!-- ② 中央结果浮窗：列出**可点击的匹配段落**，点击跳到文中位置 -->
+  <div class="搜索结果" data-search-results aria-label="搜索结果" hidden>
+    {/*
+      ⚠️ 关闭按钮必须放在 `<ol data-search-list>` **外面** ✗
+         因为渲染结果时会 `列表.replaceChildren(...)` ✗ 里面的东西全被冲掉 ✗
+      （用户 2026-10-17：「现在搜索页面没有关闭按钮」✓ ——
+        底部搜索条上虽然有个小叉 ✓ 但全屏后在最右侧、很小、容易被忽略 ✗
+        → 在浮层右上角再放一个大一点的 ✓）
+    */}
+    <button type="button" class="浮层关" data-search-close aria-label="关闭搜索">
+      <span aria-hidden="true">×</span>
+    </button>
+    <ol class="结果列表" data-search-list></ol>
+  </div>

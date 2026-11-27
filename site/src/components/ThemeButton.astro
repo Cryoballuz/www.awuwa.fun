@@ -1,0 +1,216 @@
+---
+/**
+ * 配色圆按钮（左下角）—— 阶段 3.5 补
+ *
+ * 用户 2026-10-15 的要求：
+ *   · 把**切换配色**从「字」面板里独立出来，做成**圆按钮**，按钮里的字用「色」
+ *   · 放在**页面左下角**
+ *   · **主页与阅读书目列表页也要有**（以前只有文章页的「字」面板里能切配色）
+ *   · 按下后在**按钮附近**弹出一个小浮窗，可选四种配色
+ *   · 为节省空间，**去掉每项下面的描述性小字**
+ *
+ * 放在 BaseLayout 里，所以**全站每一页都有**。
+ */
+const 配色们 = [
+  { 值: 'paper', 名: '纸白' },
+  { 值: 'sepia', 名: '米黄护眼' },
+  { 值: 'dark', 名: '深色' },
+  { 值: 'auto', 名: '跟随系统' },
+];
+---
+
+<div class="配色器" data-theme-switcher>
+  <button
+    type="button"
+    class="圆钮 圆钮--色"
+    data-theme-toggle
+    aria-expanded="false"
+    aria-haspopup="true"
+    aria-label="配色"
+    title="配色"
+  >
+    <span aria-hidden="true">色</span>
+  </button>
+
+  <!--
+    ⚠️ 浮窗里**只放名字、不放描述小字** —— 用户要求「为了节省空间」。
+       完整说明留在设计规范里，不占界面。
+  -->
+  <div class="配色浮窗" data-theme-popover role="radiogroup" aria-label="配色" hidden>
+    {
+      配色们.map((c) => (
+        <label class="配色项">
+          <input type="radio" name="站点配色" value={c.值} />
+          <span class="配色名">{c.名}</span>
+        </label>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  /*
+    按钮外观与 reader/RoundButton 保持一致 —— 两边都用同一组设计令牌
+    （--fab-size / --fab-bg / --fab-stroke / --fab-fg），所以视觉不会漂。
+    差别只有位置：这个固定**左下角**，阅读器的三个在右侧。
+  */
+  .圆钮 {
+    position: fixed;
+    left: var(--fab-inset);
+    /* 桌面端也上移一档：给左下角的「上一章」让位（用户 2026-10-17 第 5 条）*/
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset) + 56px);
+    z-index: var(--z-fab);
+
+    width: var(--fab-size);
+    height: var(--fab-size);
+    padding: 0;
+    border-radius: 50%;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    background: var(--fab-bg);
+    border: 1px solid var(--fab-stroke);
+    color: var(--fab-fg);
+    font-family: var(--font-title);
+    font-weight: 700;
+    font-size: 15px;
+    line-height: 1;
+
+    /*
+      ⚠️⚠️ 这一份是**抄自** `reader/RoundButton.astro` 的 ✗
+      2026-10-17 就因此漏改了一次：那边 opacity 从 0.72 改成 0.44、又加了模糊，
+      这边没跟上 → 「色」按钮明显比其它五个更实、也没模糊 ✗
+      **改这里的时候，务必同步改 RoundButton.astro**（反之亦然）。
+      📌 技术债：应当把圆钮的公共样式抽成一份共享 CSS（计划里已记）
+    */
+    /*
+      ⚠️⚠️ 常态透明度**不能用 `opacity`**：它和 `backdrop-filter` 写在同一元素上
+      会互相打架 ✗（opacity 把元素拆成独立合成层，背板就取不到了 → 模糊失效）
+      → 改用**背景色的 alpha** ✓ 标签文字仍 100% 清晰 ✓
+      0.95 × 85% ≈ **81%**，接近用户要的 80% ✓
+      （下面第一行是不支持 `color-mix` 时的兜底）
+    */
+    background: var(--fab-bg);
+    background: color-mix(in srgb, var(--fab-bg) 95%, transparent);
+    opacity: 1;
+    cursor: pointer;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      background-color var(--dur-1) var(--ease-out);
+  }
+
+  .圆钮:hover,
+  .圆钮:focus-visible,
+  .圆钮[aria-expanded='true'] {
+    background: var(--fab-bg);
+    opacity: 1;
+  }
+
+  .圆钮:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* 浮窗：贴在按钮**正上方**，左对齐 */
+  .配色浮窗 {
+    position: fixed;
+    left: var(--fab-inset);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset) + var(--fab-size) + 10px);
+    z-index: var(--z-panel);
+
+    min-width: 132px;
+    padding: 6px;
+
+    background: var(--bg-float);
+    box-shadow: var(--panel-shadow);
+    border-radius: 10px;
+
+    /* 小浮窗不需要滚动，但别让滚轮"传染"给页面 */
+    overscroll-behavior: contain;
+  }
+
+  .配色项 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color var(--dur-1) var(--ease-out);
+  }
+
+  .配色项:hover {
+    background: var(--toc-hover-bg);
+  }
+
+  .配色项 input {
+    accent-color: var(--capsule-fg);
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .配色名 {
+    font-family: var(--font-ui);
+    font-size: 0.9rem;
+    color: var(--fg);
+  }
+
+</style>
+
+<script>
+  // 配色的读写：与 BaseLayout 首次绘制前那段脚本用同一个存储键 `awuwa.theme`
+  const 根 = document.documentElement;
+  const 存储键 = 'awuwa.theme';
+  const 切换器 = document.querySelector<HTMLElement>('[data-theme-switcher]');
+
+  if (切换器) {
+    const 按钮 = 切换器.querySelector<HTMLButtonElement>('[data-theme-toggle]')!;
+    const 浮窗 = 切换器.querySelector<HTMLElement>('[data-theme-popover]')!;
+    const 单选们 = Array.from(切换器.querySelectorAll<HTMLInputElement>('input[type=radio]'));
+
+    /** 把单选同步到当前真正生效的配色（内联脚本已经写在 data-theme 上了） */
+    function 同步() {
+      const 当前 = 根.dataset.theme ?? 'auto';
+      for (const r of 单选们) r.checked = r.value === 当前;
+    }
+
+    function 关闭() {
+      浮窗.hidden = true;
+      按钮.setAttribute('aria-expanded', 'false');
+    }
+
+    function 开合() {
+      const 要开 = 浮窗.hidden;
+      浮窗.hidden = !要开;
+      按钮.setAttribute('aria-expanded', String(要开));
+      if (要开) 同步();
+    }
+
+    按钮.addEventListener('click', 开合);
+
+    for (const r of 单选们) {
+      r.addEventListener('change', () => {
+        if (!r.checked) return;
+        根.dataset.theme = r.value;
+        try {
+          localStorage.setItem(存储键, r.value);
+        } catch {
+          /* 隐私模式写不进去就只本次生效 */
+        }
+      });
+    }
+
+    // 点浮窗外面、或按 Esc 就关掉（按钮自己在 切换器 里，所以点它不会立刻被关掉）
+    document.addEventListener('click', (e) => {
+      if (!(e.target instanceof Element) || !e.target.closest('[data-theme-switcher]')) 关闭();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') 关闭();
+    });
+
+    同步();
+  }
+</script>

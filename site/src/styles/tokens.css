@@ -1,0 +1,419 @@
+
+
+
+/* ============================================================================
+   水晶生态站 · 设计令牌（全站唯一视觉参数来源）
+   ----------------------------------------------------------------------------
+   ⚠️ 本文件是【生成物】，由 tools/extract-tokens.py 从
+      docs/03-design-spec.md §2.4 自动生成。请勿直接手改。
+      要改外观：改设计规范 → 重新运行 python3 tools/extract-tokens.py
+   页面 CSS 里【不许出现第二个颜色来源】，由 tools/check-colors.mjs 自动拦截。
+   ============================================================================ */
+
+/* ============================================================
+   纸白（默认）　—— 基础色为 Kasymas 原值；带 ❓ 的是 §2.6 修正值
+   ============================================================ */
+:root,
+:root[data-theme="paper"] {
+  /* 基础三色 + 两个强调色 */
+  /* ── 三层表面（用户 2026-10-14 定，见 §2.8）── */
+  --bg-canvas:      #ebecf0;   /* ① 画布：面板灰（beowiki 实测原值） */
+  --bg-content:     #FAFAF8;   /* ② 内容：暖白（阅读区 / 主内容） */
+  --bg-float:       #ffffff;   /* ③ 浮出：冷白（「字」面板、搜索框、灯箱） */
+  --bg:             var(--bg-content);   /* 兼容别名 */
+  --fg:             #1A1A1A;
+  --fg-dim:         #747470;   /* ❓ 由 #8A8A85 调深，为达 WCAG AA（§2.6） */
+  --accent:         #2f60bf;   /* ✅ 2026-10-14 改用 beowiki 的链接蓝（5.92 AA） */
+  --accent-strong:  #2d4a90;   /* ✅ beowiki 的品牌深蓝，用于 hover / 当前态 */
+  --accent-nav:     #b22523;   /* ✅ 改用 beowiki 的品牌红（6.60 AA） */
+
+  /* 线条 */
+  --hairline:       #E5E5E0;
+  --quote-bar:      #D8D8D2;
+  --quote-fg:       #5A5A55;
+  --table-border:   #E0E0DA;
+
+  /* 代码 */
+  --code-block-bg:  #F4F4F0;
+  --code-inline-bg: #F0F0EC;
+  --code-fg:        #33332E;
+
+  /* 浮动圆钮：「字」「搜」「节」共用 */
+  --fab-bg:         rgba(240, 240, 236, .95);
+  --fab-stroke:     #D8D8D2;
+  --fab-fg:         #5B5B55;
+
+  /* 首页胶囊按钮 ❓ */
+  --capsule-bg:        #c3d8f4;        /* ✅ 2026-10-14 用户要求：功能性按钮改蓝色系 */
+  --capsule-bg-hover:  #b6cff1;
+  --capsule-stroke:    #a3c1ee;
+  --capsule-fg:        #1f4a9c;        /* 字/底 5.74，底/画布 1.231 */
+
+  /* 禁用态（「其他」按钮）❓ */
+  --disabled-bg:     #e2e5ea;      /* ✅ 比画布略深，才像「按不下去」 */
+  --disabled-stroke: #d5d9e0;
+  --disabled-fg:     #a8adb8;
+
+  /* 列表封面占位 ❓ */
+  --cover-ph-bg:  #F0F0EC;
+  --cover-ph-fg:  #A4A49E;
+
+  /* 底部可拖分章滑块 ❓ */
+  --slider-track: #E5E5E0;
+  --slider-fill:  #B04A3C;   /* 导航控件 → 用「目录强调色」 */
+  --slider-thumb: #B04A3C;
+
+  /* 目录 */
+  --toc-hover-bg:   #F0F0EC;   /* ❓ */
+  --toc-active-bar: #B04A3C;   /* ✅ 当前章左侧竖线 = 目录强调色 */
+
+  /* 搜索命中高亮 ❓ */
+  --mark-bg: #F6E7A8;
+  --mark-fg: #1A1A1A;
+
+  /* 风扇描边 ❓ —— 深色/浅色下都靠它保住叶片轮廓，见 §4.1.3 */
+  --fan-stroke:    none;   /* 2026-10-14 用户决定「不加描边」；改回 rgba(...) 并在 .fan path 上启用 stroke 即一行可逆 */
+
+  /* 其它 */
+  --lightbox-backdrop: rgba(26, 26, 26, .92);  /* ❓ */
+  /* 「字」右侧面板的左边缘阴影（面板浮在阅读区之上） */
+  --panel-shadow:      -8px 0 24px rgba(26, 26, 26, .10);
+  /* 左侧目录抽屉的右边缘阴影（与 --panel-shadow 镜像） */
+  --drawer-shadow:      8px 0 24px rgba(26, 26, 26, .10);
+  /* 阅读"纸"的边缘阴影（阶段 3.3）：一张暖白的纸摆在画布色的桌面上。
+     第一层 `0 0 0 1px` 是**用阴影模拟的极淡描边**（不是 border）——
+     它让纸的边缘在浅色画布上有一道清晰但不可见的界线。 */
+  --paper-shadow:       0 0 0 1px rgba(26, 26, 26, .045), 0 5px 28px rgba(26, 26, 26, .10);
+  /* 「搜」模态遮罩：表示"此时页面其余部分不可点" */
+  --modal-backdrop:    rgba(26, 26, 26, .28);
+  --focus-ring:        #577793;                /* ❓ 跟随 --accent */
+  --error-fg:          #AE5C5C;                /* ❓ 由 #C96A6A 调深，为达 AA（§2.6） */
+}
+
+/* ============================================================
+   米黄护眼
+   ============================================================ */
+:root[data-theme="sepia"] {
+  /* ── 三层表面（推导值，见 §2.8.3）── */
+  --bg-canvas:      #e6e1d3;
+  --bg-content:     #F5EFE0;
+  --bg-float:       #faf6ee;
+  --bg:             var(--bg-content);   /* 兼容别名 */
+  --fg:             #3A342A;
+  --fg-dim:         #756C5D;   /* ❓ AA 修正 */
+  --accent:         #9a2f29;        /* ✅ 2026-10-14 用户决定：米黄主题链接也改红（原先用朋友的蓝，与暖底不搭）。白底对比度 6.51 */
+  --accent-strong:  #7d241f;        /* hover / 当前态 */
+  --accent-nav:     #b22523;   /* ✅ 同纸白，用 beowiki 红 */
+
+  --hairline:       #E2D9C4;
+  --quote-bar:      #D5C9AE;
+  --quote-fg:       #6B6250;
+  --table-border:   #DCD3BE;
+
+  --code-block-bg:  #EDE5D1;
+  --code-inline-bg: #EFE8D7;
+  --code-fg:        #4A4030;
+
+  --fab-bg:         rgba(237, 228, 210, .95);
+  --fab-stroke:     #D5C9AE;
+  --fab-fg:         #6B6250;
+
+  --capsule-bg:        #dcc3bd;        /* ✅ 2026-10-14 用户指出「蓝配米黄不搭」→ 改红色系 */
+  --capsule-bg-hover:  #d4b9b2;
+  --capsule-stroke:    #c9a9a2;
+  --capsule-fg:        #8f2b26;        /* 字/底 4.95，底/画布 1.277 */
+
+  --disabled-bg:     #ddd7c8;
+  --disabled-stroke: #d3ccb9;
+  --disabled-fg:     #b3a993;
+
+  --cover-ph-bg:  #EDE5D1;
+  --cover-ph-fg:  #A59B84;
+
+  --slider-track: #E2D9C4;
+  --slider-fill:  #A8542F;
+  --slider-thumb: #A8542F;
+
+  --toc-hover-bg:   #EDE5D1;
+  --toc-active-bar: #A8542F;
+
+  --mark-bg: #EFDCA6;
+  --mark-fg: #3A342A;
+
+  --fan-stroke:    none;   /* 2026-10-14 用户决定「不加描边」；改回 rgba(...) 并在 .fan path 上启用 stroke 即一行可逆 */
+
+  --lightbox-backdrop: rgba(26, 22, 16, .92);
+  /* 「字」右侧面板的左边缘阴影（面板浮在阅读区之上） */
+  --panel-shadow:      -8px 0 24px rgba(58, 52, 42, .14);
+  --drawer-shadow:      8px 0 24px rgba(58, 52, 42, .14);
+  --paper-shadow:       0 0 0 1px rgba(58, 52, 42, .055), 0 5px 28px rgba(58, 52, 42, .13);
+  /* 「搜」模态遮罩：表示"此时页面其余部分不可点" */
+  --modal-backdrop:    rgba(58, 52, 42, .30);
+  --focus-ring:        #9a2f29;        /* 跟随 --accent */
+  --error-fg:          #9F5B47;   /* ❓ AA 修正 */
+}
+
+/* ============================================================
+   深色
+   ============================================================ */
+:root[data-theme="dark"] {
+  /* ── 三层表面（用户 2026-10-14 选定「深色·乙」）── */
+  --bg-canvas:      #121212;   /* 画布 */
+  --bg-content:     #1A1A1A;   /* 内容：比画布亮一点 */
+  --bg-float:       #262626;   /* 浮出：更亮 */
+  --bg:             var(--bg-content);   /* 兼容别名 */
+  --fg:             #C8C8C8;
+  --fg-dim:         #7C7C7C;   /* ❓ AA 修正（原 #7A7A7A 为 4.36） */
+  --accent:         #7FA8D9;   /* 深色下保持提亮蓝（朋友蓝在深色底上对比度不足） */
+  --accent-strong:  #A8C6EA;
+  --accent-nav:     #D98A7A;   /* 深色下朋友红需提亮，原值已提亮 */
+
+  --hairline:       #2A2A2A;
+  --quote-bar:      #3A3A3A;
+  --quote-fg:       #9A9A9A;
+  --table-border:   #333333;
+
+  --code-block-bg:  #1C1C1C;
+  --code-inline-bg: #242424;
+  --code-fg:        #B0B0B0;
+
+  --fab-bg:         rgba(42, 42, 42, .95);
+  --fab-stroke:     #3A3A3A;
+  --fab-fg:         #A0A0A0;
+
+  --capsule-bg:        #25304a;        /* ✅ 蓝色系（深色底上已校验） */
+  --capsule-bg-hover:  #2d3a58;
+  --capsule-stroke:    #3b4a6b;
+  --capsule-fg:        #9DBEE8;        /* 字/底 6.85，底/画布 1.428 */
+
+  --disabled-bg:     #1a1a1a;
+  --disabled-stroke: #262626;
+  --disabled-fg:     #666666;
+
+  --cover-ph-bg:  #1C1C1C;
+  --cover-ph-fg:  #535353;
+
+  --slider-track: #2A2A2A;
+  --slider-fill:  #D98A7A;
+  --slider-thumb: #D98A7A;
+
+  --toc-hover-bg:   #1C1C1C;
+  --toc-active-bar: #D98A7A;
+
+  --mark-bg: #4A4326;
+  --mark-fg: #E8E8E8;
+
+  --fan-stroke:    none;   /* 2026-10-14 用户决定「不加描边」；改回 rgba(...) 并在 .fan path 上启用 stroke 即一行可逆 */
+
+  --lightbox-backdrop: rgba(0, 0, 0, .94);
+  /* 「字」右侧面板的左边缘阴影（面板浮在阅读区之上） */
+  --panel-shadow:      -8px 0 24px rgba(0, 0, 0, .45);
+  --drawer-shadow:      8px 0 24px rgba(0, 0, 0, .45);
+  /* ⚠️ 深色主题不用"暗阴影"：画布已是 #121212（近黑），**在近黑底上投黑阴影物理上看不见**。
+     深色下的 elevation 惯例是"更亮的表面"，所以这里用一圈**很淡的亮边**代替阴影。
+     实测记录见 docs/06 §3.3 的执行结果。 */
+  --paper-shadow:       0 0 0 1px rgba(255, 255, 255, .055);
+  /* 「搜」模态遮罩：表示"此时页面其余部分不可点" */
+  --modal-backdrop:    rgba(0, 0, 0, .55);
+  --focus-ring:        #7FA8D9;
+  --error-fg:          #D98A8A;
+}
+
+/* ============================================================
+   跟随系统：只在系统深色时，把深色的那一组值再赋一遍
+   （实现上建议用一个 CSS 变量组复用，避免三份值各自漂移）
+   ============================================================ */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    /* ⚠️ 本节由 tools/extract-tokens.py 自动复制自 [data-theme="dark"]，请勿手改；
+       要改深色就改上面那一块，然后重新生成。 */
+
+
+  /* ── 三层表面（用户 2026-10-14 选定「深色·乙」）── */
+  --bg-canvas:      #121212;   /* 画布 */
+  --bg-content:     #1A1A1A;   /* 内容：比画布亮一点 */
+  --bg-float:       #262626;   /* 浮出：更亮 */
+  --bg:             var(--bg-content);   /* 兼容别名 */
+  --fg:             #C8C8C8;
+  --fg-dim:         #7C7C7C;   /* ❓ AA 修正（原 #7A7A7A 为 4.36） */
+  --accent:         #7FA8D9;   /* 深色下保持提亮蓝（朋友蓝在深色底上对比度不足） */
+  --accent-strong:  #A8C6EA;
+  --accent-nav:     #D98A7A;   /* 深色下朋友红需提亮，原值已提亮 */
+
+  --hairline:       #2A2A2A;
+  --quote-bar:      #3A3A3A;
+  --quote-fg:       #9A9A9A;
+  --table-border:   #333333;
+
+  --code-block-bg:  #1C1C1C;
+  --code-inline-bg: #242424;
+  --code-fg:        #B0B0B0;
+
+  --fab-bg:         rgba(42, 42, 42, .95);
+  --fab-stroke:     #3A3A3A;
+  --fab-fg:         #A0A0A0;
+
+  --capsule-bg:        #25304a;        /* ✅ 蓝色系（深色底上已校验） */
+  --capsule-bg-hover:  #2d3a58;
+  --capsule-stroke:    #3b4a6b;
+  --capsule-fg:        #9DBEE8;        /* 字/底 6.85，底/画布 1.428 */
+
+  --disabled-bg:     #1a1a1a;
+  --disabled-stroke: #262626;
+  --disabled-fg:     #666666;
+
+  --cover-ph-bg:  #1C1C1C;
+  --cover-ph-fg:  #535353;
+
+  --slider-track: #2A2A2A;
+  --slider-fill:  #D98A7A;
+  --slider-thumb: #D98A7A;
+
+  --toc-hover-bg:   #1C1C1C;
+  --toc-active-bar: #D98A7A;
+
+  --mark-bg: #4A4326;
+  --mark-fg: #E8E8E8;
+
+  --fan-stroke:    none;   /* 2026-10-14 用户决定「不加描边」；改回 rgba(...) 并在 .fan path 上启用 stroke 即一行可逆 */
+
+  --lightbox-backdrop: rgba(0, 0, 0, .94);
+  /* 「字」右侧面板的左边缘阴影（面板浮在阅读区之上） */
+  --panel-shadow:      -8px 0 24px rgba(0, 0, 0, .45);
+  --drawer-shadow:      8px 0 24px rgba(0, 0, 0, .45);
+  /* ⚠️ 深色主题不用"暗阴影"：画布已是 #121212（近黑），**在近黑底上投黑阴影物理上看不见**。
+     深色下的 elevation 惯例是"更亮的表面"，所以这里用一圈**很淡的亮边**代替阴影。
+     实测记录见 docs/06 §3.3 的执行结果。 */
+  --paper-shadow:       0 0 0 1px rgba(255, 255, 255, .055);
+  /* 「搜」模态遮罩：表示"此时页面其余部分不可点" */
+  --modal-backdrop:    rgba(0, 0, 0, .55);
+  --focus-ring:        #7FA8D9;
+  --error-fg:          #D98A8A;
+  
+  }
+}
+
+:root {
+  /* ── 内置开源字体优先（自带，任何设备观感一致）── */
+  /*
+    ⚠️ 为什么要在这条栈里加 "Noto Serif"（2026-10-17 用户发现）：
+    **Noto Serif CJK 里没有国际音标** ✗
+    （实测：ŋ ʰ ʈ ɖ ɳ ɽ ʐ ɕ ɐ ɤ ʋ ɻ ɰ ʔ ʡ ɮ —— 在 CJK 家族里**全部 0 个字面覆盖** ✗）
+    所以正文里的音标只能掉到最后的 `serif` ✗ → 字形和正文完全不是一套 ✓（用户截图 `[tsʰun]` ✓）
+    → 补上 **"Noto Serif"** ✓ 并**排到最前面** ✓
+      （2026-10-17 第二版：一开始排在 CJK 之后 ✗ 结果**拉丁字母走 CJK、音标走 Noto Serif** ✗
+       于是 `[kʰwra] tsuɯ̟]` 里 `ts w r` 和 `ɯ ʰ ̟` 是两套字形 ✓ 用户看出来了 ✓
+       排到最前之后：**拉丁字母 + 音标 + 组合符号**全部来自 Noto Serif ✓ 一致 ✓
+       CJK 没有拉丁字形的问题也不存在 ×（Noto Serif 的拉丁本就是衬线体 ✓））
+    浏览器按字形逐个回退 ✓：
+      · 拉丁 / 音标 / 组合符 → **Noto Serif** ✓（最前 ✓ 且覆盖 IPA + IPA Extensions + 组合符 ✓）
+      · 汉字 → Noto Serif CJK SC ✓（Noto Serif 没有汉字，自动跳过 ✓）
+      · 都没有 → serif ✓
+  */
+  --font-serif:  "正文宋", "正文西文", "Noto Serif", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --font-kai:    "LXGW WenKai", "Kaiti SC", "KaiTi", var(--font-serif);
+  --font-sans:   "正文黑", "Noto Sans", "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono:   "Sarasa Mono SC", "JetBrains Mono", "Cascadia Mono",
+                 Consolas, "SF Mono", ui-monospace, monospace;
+
+  /* ── 「本机字体」选项：只写字体名、不托管文件（规避版权）✅ ── */
+  --font-local-song:     "Songti SC", "SimSun", "STSong", var(--font-serif);
+  --font-local-fangsong: "FangSong", "STFangsong", var(--font-kai);
+
+  /* ── 三个槽位（网页端由 Kasymas 的七槽位简化为三个）✅ ── */
+  --font-body:  var(--font-serif);   /* 正文 + 段落 + 列表 + 表格 */
+  --font-title: var(--font-serif);   /* H1~H6，默认跟随正文 */
+  --font-code:  var(--font-mono);    /* 代码块 + 行内代码 */
+  /*
+    界面字体（按钮、面板、目录、元信息…）
+    ✅ 2026-10-15 用户改定：**全站 UI 统一为衬线**，与三个圆钮用字一致。
+       原先走 --font-sans（黑体），与按钮的衬线字风格不统一。
+    ⏳ **预留的更改入口**：UI 字体只经由这一个令牌生效（全站 UI 都写 `var(--font-ui)`），
+       所以将来要做「界面字体选择」时，**改这一个令牌即可**，无需改各处样式。
+  */
+  --font-ui:    var(--font-serif);   /* ✅ 用户定：跟正文/标题/按钮同为衬线 */
+}
+
+:root {
+  /* 间距刻度（8 的倍数为主，4 作为最小档） */
+  --space-1: 4px;   --space-2: 8px;   --space-3: 12px;  --space-4: 16px;
+  --space-5: 24px;  --space-6: 32px;  --space-7: 48px;  --space-8: 64px;
+
+  /* 圆角 */
+  --radius-capsule:     999px;  /* 首页胶囊按钮 */
+  --radius-fab:         50%;    /* 圆形浮动按钮 */
+  --radius-card:        8px;    /* 列表封面 */
+  --radius-code-inline: 2px;    /* 行内代码（Kasymas 定案）*/
+  --radius-code-block:  4px;    /* ❓ 代码块 */
+  --radius-panel:       12px;   /* ❓ 「字」面板、抽屉 */
+
+  /* 线宽 */
+  --hairline-w:  1px;
+  --quote-bar-w: 3px;   /* Kasymas 定案 */
+
+  /* 关键尺寸 */
+  --toc-w:           260px;   /* ❓ 目录抽屉宽度（左） */
+  --panel-w:         320px;   /* ❓ 「字」面板宽度（右）——用户 2026-10-15 未指定，暂定 320px 待确认 */
+
+  /* ── 「字」面板可调的排版值（阶段 3.2）──────────────────────
+     下面这些是**默认值**，写进 tokens.css；
+     访客在「字」面板里改过之后，由**内联脚本在首次绘制前**覆盖到 <html> 上
+     （内联样式的优先级高于样式表，所以不必用 !important）。
+     存 localStorage 的键：`awuwa.reader`。
+     默认值的来历：行高 1.8 与首行缩进「开」是用户 2026-10-14 选定的；
+     其余取自 Kasymas「字」面板的默认值（见 docs/06 §7.1）。 */
+  --reader-size:      17px;   /* 正文字号（Kasymas 默认 16sp） */
+  /* 字重：200–700，步长 100（与 Noto Serif CJK 自带的
+     ExtraLight200/Light300/Regular400/Medium500/SemiBold600/Bold700 对齐）。
+     用户 2026-10-15 要求做成可调 —— 这也是**将来支持自传字体**时的通用旋钮：
+     不同字体的实际粗细差异很大，给访客一个统一的调节手段比替他们选死更合理。 */
+  --reader-weight:    400;
+  --reader-leading:   1.8;    /* 行高倍数（Kasymas 默认 1.7） */
+  --reader-para-gap:  0.6em;  /* 段间距（Kasymas 默认 0.3 倍字号） */
+  --reader-tracking:  0em;    /* 字间距（Kasymas 默认 0） */
+  --reader-measure:   42em;   /* 阅读区宽度；1em ≈ 1 个汉字宽，故 42em ≈ 42 字一行。面板可调范围 26–100 字（上限 2026-10-15 由 60 提到 100，照顾超宽屏） */
+  --reader-indent:    2em;    /* 首行缩进；2em = 两格（开），0 = 关 */
+  --reader-align:     left;   /* 两端对齐关闭时是 left，开启时是 justify */
+  --toc-handle-w:    6px;     /* ❓ 目录收起后左边缘把手 */
+  --toolbar-h:       48px;    /* ❓ 桌面顶部工具条高度 */
+  --fab-size:        44px;    /* ✅ 点击目标 ≥ 44px */
+  --fab-inset:       16px;    /* ❓ 距屏幕边缘（参考图实测 ≈16px，见 §4.4）*/
+  --slider-visual:   3px;     /* ❓ 滑块视觉高度（桌面 2px）*/
+  --slider-hit:      32px;    /* ❓ 滑块命中区高度（用伪元素外扩，视觉仍细）*/
+  --slider-thumb:    16px;    /* ❓ 拖动时出现的拇指直径 */
+  /*
+    列表封面比例
+    ✅ 2026-10-16 用户改定：**3:4（竖长）**。原为 16:9 横版。
+       用户原话：「小说的封面一般都是纵向长、横向窄的……其他临时封面也默认为此比例（3:4）」
+  */
+  --cover-ratio:     3 / 4;
+  --fan-box:         clamp(400px, 56vmin, 720px);  /* ✅ 桌面；站点副本已紧凑裁切，故此值=可见直径。见 §4.1.1 */
+  --measure:         42em;    /* ✅ 桌面阅读区宽度，见 §3.8 */
+}
+
+:root {
+  --dur-1: 120ms;   /* ❓ 悬停 / 按下的即时反馈 */
+  --dur-2: 200ms;   /* ❓ 面板淡入、抽屉滑出、工具栏浮出 */
+  --dur-3: 320ms;   /* ❓ 布局变化、风扇入场 */
+
+  --ease-out:   cubic-bezier(.22, .61, .36, 1);   /* ❓ 进场 */
+  --ease-inout: cubic-bezier(.40, 0, .20, 1);     /* ❓ 位移 */
+
+  --fan-period: 15s;   /* ✅ 用户 2026-10-14 看过实际转动后定为 15s；论证见 §8.1 */
+}
+
+:root {
+  --z-base:    0;
+  --z-toc:     20;    /* 桌面常驻目录 */
+  --z-toolbar: 30;    /* 顶部工具条 */
+  --z-fab:     35;    /* 移动版浮动圆钮（字/搜/节） */
+  --z-slider:  40;    /* 底部滑块（要在浮动圆钮之下，避免挡住） */
+  --z-drawer:  50;    /* 抽屉目录、搜索条 */
+  --z-panel:   55;    /* 「字」面板 */
+  --z-lightbox:60;    /* 图片灯箱 */
+  --z-skip:    90;    /* 「跳到正文」无障碍链接 */
+}
+
+/* CSS 媒体查询里不能直接用变量，这里登记为常量，供 JS 与文档引用 */
+/* --bp-mobile: 640px  （< 640px = 手机）  */
+/* --bp-tablet: 1024px （640–1024px = 平板；> 1024px = 桌面） */

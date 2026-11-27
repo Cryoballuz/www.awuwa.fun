@@ -1,0 +1,240 @@
+/*
+  字体缓存版本号（2026-10-19）
+
+  每条 src 后面都带 ?v=20261019 ✓
+
+  为什么要它：
+    Apache 会给 .woff2 加一个月的 Cache-Control ✓
+    访客浏览器只下第一次 ✓ 以后不再请求 ✓ 秒开 ✓
+    但这样改了字体文件也看不到 ✗ 因为浏览器用的是缓存 ✓
+    → 只要改这个版本号 ✓ URL 就变了 ✓ 浏览器立刻重新下载 ✓
+
+  ⚠️ 以后换了字体文件，必须改这里的版本号 ✗（现在是 20261019 ✓）
+
+  ⚠️ 不影响「访客上传自己的字体」✓
+     那个功能用 FontFace API + 浏览器 IndexedDB ✓
+     文件根本不经过服务器 ✗ 也不走 HTTP 缓存 ✓ 与版本号无关 ✓
+*/
+
+/* ── 正文宋 ── */
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-200-常.woff2?v=20261019') format('woff2');
+  font-weight: 200;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-200.woff2?v=20261019') format('woff2');
+  font-weight: 200;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-300-常.woff2?v=20261019') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-300.woff2?v=20261019') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-400-常.woff2?v=20261019') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-400.woff2?v=20261019') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-500-常.woff2?v=20261019') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-500.woff2?v=20261019') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-600-常.woff2?v=20261019') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-600.woff2?v=20261019') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-700-常.woff2?v=20261019') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-700.woff2?v=20261019') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-900-常.woff2?v=20261019') format('woff2');
+  font-weight: 900;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文宋';
+  src: url('/fonts/宋-900.woff2?v=20261019') format('woff2');
+  font-weight: 900;
+  font-display: swap;
+}
+
+/* ── 正文黑 ── */
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-100-常.woff2?v=20261019') format('woff2');
+  font-weight: 100;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-100.woff2?v=20261019') format('woff2');
+  font-weight: 100;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-300-常.woff2?v=20261019') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-300.woff2?v=20261019') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-350-常.woff2?v=20261019') format('woff2');
+  font-weight: 350;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-350.woff2?v=20261019') format('woff2');
+  font-weight: 350;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-400-常.woff2?v=20261019') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-400.woff2?v=20261019') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-500-常.woff2?v=20261019') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-500.woff2?v=20261019') format('woff2');
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-700-常.woff2?v=20261019') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-700.woff2?v=20261019') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-900-常.woff2?v=20261019') format('woff2');
+  font-weight: 900;
+  font-display: swap;
+  unicode-range: U+3000-303F, U+4E00-9FFF, U+FF00-FFEF, U+0020-007E, U+2000-206F;
+}
+
+@font-face {
+  font-family: '正文黑';
+  src: url('/fonts/黑-900.woff2?v=20261019') format('woff2');
+  font-weight: 900;
+  font-display: swap;
+}
+
+/* ── 西文 / 音标（保持原样 ✓ 只 228 KB ✓ 排在 CJK 之后 ✓）──
+   ⚠️ 必须在最后 ✓ 让 CJK 字体优先接管汉字 ✓
+   西文字形由它提供 ✓（Noto Serif 的拉丁字母比 CJK 内置的拉丁好看 ✓）*/
+@font-face {
+  font-family: '正文西文';
+  src: url('/fonts/西文-IPA.woff2?v=20261019') format('woff2');
+  font-display: swap;
+}

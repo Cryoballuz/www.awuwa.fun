@@ -1,0 +1,97 @@
+---
+// 小工具列表页（2026-11-06）。
+// 版式照阅读书目页：同样的页首、250px 卡片、3:4 封面、居中网格。
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import BackLink from '../../components/BackLink.astro';
+import Footer from '../../components/Footer.astro';
+import ToolCard from '../../components/ToolCard.astro';
+
+const 工具们 = [
+  {
+    href: '/tools/map/',
+    title: '我的地球',
+    summary: '专为架空世界设计的电脑端实时geojson投影工具，让你的世界地图更加科学！',
+    封面: '/tools/map-cover.webp',
+    标记: '投影工具',
+  },
+];
+---
+
+<BaseLayout title="小工具 · 水晶生态站">
+  <BackLink href="/" label="首页" />
+
+  <main class="列表页">
+    <header class="页首">
+      <h1>小工具</h1>
+      <p class="计数">共 {工具们.length} 个</p>
+    </header>
+
+    <div class="网格">
+      {工具们.map((工具) => (
+        <div class="格"><ToolCard {...工具} /></div>
+      ))}
+    </div>
+
+    <Footer />
+  </main>
+</BaseLayout>
+
+<style>
+  .列表页 {
+    max-width: 1680px;
+    margin: 0 auto;
+    padding: 72px 24px 96px;
+    padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 64px));
+  }
+
+  .页首 {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-bottom: 34px;
+  }
+
+  .页首 h1 {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: 1.7rem;
+    border: 0;
+  }
+
+  .计数 {
+    margin: 0;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+  }
+
+  .网格 {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 30px 24px;
+  }
+
+  .网格 > .格 {
+    flex: 0 0 250px;
+    width: 250px;
+    min-width: 0;
+  }
+
+  @media (max-width: 560px) {
+    .网格 {
+      gap: 24px 18px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .列表页 {
+      padding: 68px 20px 72px;
+    }
+
+    .网格 {
+      gap: 26px;
+    }
+  }
+</style>

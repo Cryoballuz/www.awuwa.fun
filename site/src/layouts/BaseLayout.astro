@@ -1,0 +1,553 @@
+---
+import 令牌 from '../styles/tokens.css?inline';
+import '../styles/字体.css';
+import '../styles/字体-切换.css';
+
+import { 允许索引 } from '../lib/站点开关';
+
+interface Props {
+  title: string;
+  description?: string;
+  /**
+   * 这一页要不要让搜索引擎收录。
+   * 默认 **true** ✓ —— 首页 / 列表页是门面 ✓ 始终允许 ✓
+   * 只有**文章页**会显式传 `文章可收录` ✓（测试期 = false ✗）
+   */
+  可索引?: boolean;
+}
+const {
+  title,
+  description = '水晶生态站 —— 呜哇的个人站',
+  可索引 = true,
+} = Astro.props;
+import ThemeButton from '../components/ThemeButton.astro';
+// 新版本提示条（2026-10-29）：PWA 页面能挂好几天不刷新，部署后要主动提醒 ✓
+// ⚠️ 组件变量名必须是 ASCII ✗ 用中文名时 Astro 会把它当普通标签原样输出 ✗（2026-10-29 实测）
+import VersionBar from '../components/版本提示.astro';
+import 版本信息 from '../数据/版本.json';
+
+---
+
+<!doctype html>
+<html lang="zh-CN" data-theme="auto">
+  <head>
+    <meta charset="utf-8" />
+    {/*
+      2026-10-18：**必须加 `viewport-fit=cover`** ✗
+      不加的话 `env(safe-area-inset-*)` 恒等于 0 ✗
+      → 刘海 / 底部手势条 / 曲面屏 全都控制不了 ✗（用户报"刘海没有改变"✓ 就是这里）
+    */}
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+
+    {/*
+      ⚠️ 2026-10-20 用户报：PWA 顶部有一条灰黑 ✗
+      原因：**没声明 color-scheme** ✗
+        安卓在 PWA 里会按系统"深色模式"渲染状态栏 ✗
+        而本站默认是浅色纸白 ✓ 系统却给了深色状态栏 ✗ → 顶部一条灰黑 ✓
+      → 声明 `color-scheme: light` ✓ 告诉系统"这页是浅色" ✓
+    */}
+    <meta name="color-scheme" content="light" />
+
+    {/*
+      ⚠️ 2026-11-07：主题样式表迟到时，Firefox 会先画一版默认样式 ✗
+      用户看到约 1 秒的「宋体 / 蓝链接 / 白底」✗
+      → 把主题令牌与最小 body/a 规则内联到首屏 ✓ 保证第一帧就是本站配色 ✓
+      tokens.css 由 tools/extract-tokens.py 生成，禁止手改 ✓
+    */}
+    <style is:inline set:html={令牌}></style>
+    <style is:inline>
+      *, *::before, *::after { box-sizing: border-box; }
+      html {
+        background: var(--bg-canvas);
+        height: 100svh;
+        overflow-x: hidden;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        background: var(--bg-canvas);
+        color: var(--fg);
+        font-family: var(--font-ui);
+        -webkit-font-smoothing: antialiased;
+      }
+      a { color: var(--accent); }
+    </style>
+
+    <!-- 站点版本号（YYYYMMDD.NN）：构建时由 tools/写版本号.mjs 写入 ✓ -->
+    <meta name="站点版本" content={版本信息.版本} />
+
+    {/*
+      ⚠️ 全站唯一的内联阻塞脚本（技术方案 §7.3）。
+      不加它，深色用户会先看到一帧白屏再变深。约 300 字节，不依赖任何库。
+      阶段 3 会把它扩展成完整的「字」面板持久化；现在先做主题这一项。
+    */}
+    <script is:inline>
+      (function () {
+        var 根 = document.documentElement;
+
+        // ── ⓪ 设备判定（**必须最先做**）─────────────────────────
+        /*
+          ⚠️ 为什么放在最前面：移动端与桌面端是**两套不同的网页**（用户 2026-10-16 原话：
+          「移动端和桌面端是两套不同的网页，不能混淆」）。
+          后面第 ② 步要按"当前是不是竖排"决定加载哪一套排版变量 ——
+          而移动端**固定横排**，所以设备判定必须先有结果 ✓
+          也必须放在这里（首次绘制之前），否则手机上会先闪一下桌面布局 ✗
+
+          判定规则（用户定）：
+            ① **优先用浏览器自带的标识符** —— Chromium 的 UA-CH
+               （`navigator.userAgentData.mobile`）；平板上"请求桌面版网站"这个开关
+               会直接反映到它（或 UA 字符串）里 ✓
+            ② **没有标识符 → 看屏幕比例**：竖屏（< 1:1）= 移动端，横屏 = 桌面端
+          结果写成 `data-device="mobile|desktop"`；
+          样式里**只认这个属性**，不去写"屏宽自适应" —— 那样两套就会互相渗漏 ✗
+        */
+        try {
+          var 判为手机 = null;
+          var uaData = navigator.userAgentData;
+          if (uaData && typeof uaData.mobile === 'boolean') {
+            判为手机 = uaData.mobile;
+          } else {
+            var ua = navigator.userAgent || '';
+            if (/Android|iPhone|iPod|Mobile|Windows Phone|HarmonyOS|webOS|BlackBerry/i.test(ua)) {
+              判为手机 = true;
+            } else if (/Windows NT|Macintosh|X11|CrOS|Linux/i.test(ua)) {
+              // 明确是桌面系统 → 桌面端（**不再看屏幕比例**，否则"请求桌面版"就没意义了）
+              判为手机 = false;
+            }
+          }
+          // 判不出来（UA 被裁剪 / 奇怪的客户端）→ 看比例
+          if (判为手机 === null) 判为手机 = window.innerHeight > window.innerWidth;
+
+          // 便于验收：?device=mobile|desktop 可临时覆盖（不写入任何存储）
+          var qd = new URLSearchParams(location.search).get('device');
+          if (qd === 'mobile') 判为手机 = true;
+          else if (qd === 'desktop') 判为手机 = false;
+
+          根.dataset.device = 判为手机 ? 'mobile' : 'desktop';
+        } catch (e) {
+          根.dataset.device = 'desktop';
+        }
+
+        /*
+          ── ⓪·二 移动端固定横排 ─────────────────────────────────
+          用户 2026-10-16 第 2 条：「不保留（竖排），**选项也隐藏**」。
+          这里**写死**，而不是"不读取" —— 因为 CSS 的横排规则是靠
+          `[data-writing='horizontal-tb']` 命中的，属性不存在就都不命中 ✗
+          ⚠️ 必须在读取"当前方向那一套排版值"**之前**写好，
+             否则会误把竖排那一套参数加载进来 ✗
+        */
+        if (根.dataset.device === 'mobile') {
+          根.setAttribute('data-writing', 'horizontal-tb');
+          根.setAttribute('data-scroll', 'vertical');
+        }
+
+        // ── ⓪ 阅读位置恢复的"先藏后显"（2026-10-22）────────────
+        /*
+          问题：阅读器首次排页面是在 requestAnimationFrame 里跑的，
+                也就是**首帧画完之后**才算版 → 第一帧一定是书的开头，
+                等算完才跳过去，视觉上"先闪开头再跳"（用户实测过同类站点的这个 bug）。
+
+          做法：首帧之前给 <html> 打 data-restoring，
+                由 CSS 把正文暂时 visibility:hidden（保留布局，能测量），
+                阅读器排好版、跳到位置之后再摘掉标记。
+          兜底：1.5 秒后无论如何都摘掉，避免异常时正文一直隐身。
+        */
+        history.scrollRestoration = 'manual';   // 不让浏览器和我们抢滚动位置
+        (function () {
+          var m = location.pathname.match(/\/read\/([^/]+)\/?$/);
+          if (!m) return;
+          var 键 = '';
+          try { 键 = 'awuwa.pos.' + decodeURIComponent(m[1]); } catch (e) { return; }
+          var 有 = false;
+          try { 有 = !!localStorage.getItem(键); } catch (e) { 有 = false; }
+          if (有) document.documentElement.setAttribute('data-restoring', '');
+          window.setTimeout(function () {
+            document.documentElement.removeAttribute('data-restoring');
+          }, 1500);
+        })();
+
+        // ── ⓪ 亚像素溢出收敛 ──────────────────────────────────
+        function 收敛溢出() {
+          var 根 = document.documentElement;
+          var 溢出 = 根.scrollHeight - 根.clientHeight;
+          if (溢出 > 0 && 溢出 <= 4) 根.setAttribute('data-fit', '');
+          else 根.removeAttribute('data-fit');
+        }
+        // 加载完、字体就位后各量一次（字体换行会影响高度）
+        收敛溢出();
+        window.addEventListener('load', 收敛溢出);
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(收敛溢出).catch(function () {});
+        }
+        // 往返缓存还原时也量一次（否则会带着上次的高度）
+        window.addEventListener('pageshow', 收敛溢出);
+
+        // 视口变化后再量（防抖，避免系统栏动画期间反复触发）
+        var 收敛定时器 = 0;
+        function 延迟收敛() {
+          window.clearTimeout(收敛定时器);
+          收敛定时器 = window.setTimeout(收敛溢出, 150);
+        }
+        window.addEventListener('resize', 延迟收敛);
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', 延迟收敛);
+        }
+
+        // ── ① 配色 ──────────────────────────────────────────────
+        try {
+          var t = localStorage.getItem('awuwa.theme') || 'auto';
+          if (t !== 'paper' && t !== 'sepia' && t !== 'dark') t = 'auto';
+          // 便于验收与截图：?theme=paper|sepia|dark 可临时覆盖（不写入 localStorage）
+          var q = new URLSearchParams(location.search).get('theme');
+          if (q === 'paper' || q === 'sepia' || q === 'dark') t = q;
+          根.dataset.theme = t;
+        } catch (e) {
+          根.dataset.theme = 'auto';
+        }
+
+        // ── ② 「字」面板的设置（阶段 3.2 起）──────────────────
+        // 存的是一个**扁平的「设置键 → 值」映射**，键有两类：
+        //   · `--reader-*`  → 写成 CSS 自定义属性（字号、行高、阅读区宽度…）
+        //   · `data-*`      → 写成 HTML 属性（如 `data-scroll: horizontal`，阶段 3.4 的横/纵滑动）
+        // 所以这里**不需要知道面板里有哪些选项**，只认这两个前缀。
+        // → 以后「字」面板加新控件，**这一段一行都不用改**。
+        // 必须放在这里（首次绘制之前），否则刷新时会先闪一下默认排版再变。
+        try {
+          var raw = localStorage.getItem('awuwa.reader');
+          if (raw) {
+            var 设 = JSON.parse(raw);
+
+            // ① 先把 `data-*` 写上去（`data-writing` 要在第 ② 步之前就位）
+            var 是手机 = 根.dataset.device === 'mobile';
+            for (var k1 in 设) {
+              if (k1.indexOf('data-') !== 0) continue;
+              /*
+                ⚠️ 移动端**固定横排 + 连续纵向滚动**（用户 2026-10-16 第 2 条：
+                「不保留（竖排），选项也隐藏」），所以这两个键在移动端**一律忽略** ✗
+                —— 不忽略的话，桌面设过竖排，手机上就会被带成竖排 ✗
+              */
+              if (是手机 && (k1 === 'data-writing' || k1 === 'data-scroll')) continue;
+              if (typeof 设[k1] === 'string' && 设[k1].length < 24) 根.setAttribute(k1, 设[k1]);
+            }
+
+            /*
+              ② 再应用**当前文字方向那一套**排版值。
+
+              ⚠️ 横排与竖排是**两套独立的值**（用户 2026-10-15 要求：
+                 「横排和竖排文字渲染，字间距、段间距这些内容要隔离为两套，互不影响」）。
+                 约定：**竖排那一套的键带 `v:` 前缀**（如 `v:--reader-leading`），
+                 横排的键不带前缀。`data-*` 是两套共享的，所以不带前缀。
+                 → 这里只应用「当前方向」那一套；另一套留在存储里，切回去时再应用。
+            */
+            var 是竖排 = 根.getAttribute('data-writing') === 'vertical-rl';
+            for (var k2 in 设) {
+              var v = 设[k2];
+              if (typeof v !== 'string' || v.length > 24) continue;
+              var 带前缀 = k2.indexOf('v:') === 0;
+              if (带前缀 !== 是竖排) continue; // 不是当前方向那一套 → 跳过
+              var 变量名 = 带前缀 ? k2.slice(2) : k2;
+              if (变量名.indexOf('--reader-') === 0) 根.style.setProperty(变量名, v);
+            }
+          }
+        } catch (e) {
+          /* 存储损坏就静默用默认值，不要把主题也带崩 */
+        }
+
+        /*
+          ── ④ 状态栏颜色跟随主题 / 页面（2026-10-17 用户报两处问题后重写）────
+
+          用户报的问题：
+            ①「主页的颜色很接近了，但是有色差」✗
+            ②「刚加载的时候颜色还是不对，要手动改换主题才正确」✗
+
+          原因：
+            ① 我之前读的是 `--bg-content`（阅读底色）✗
+              但**首页的底色是 `--bg-canvas`**（面板灰）✗ → 两者有色差 ✓
+              → 改成读 **body 的 computed backgroundColor** ✓
+                那是**页面上真正看到的颜色** ✓ 不管哪一页都对 ✓
+            ② 这个脚本在 `<head>` 里 ✓ 跑的时候 `<meta name="theme-color">`
+              **还没被解析** ✗ → querySelector 拿到 null ✗ → 一次都没设上 ✗
+              只有等用户手动切主题、触发 MutationObserver 才对 ✗
+              → 补一个 **DOMContentLoaded** ✓（那时 meta 一定在了 ✓）
+
+          ⚠️ 这里**不写死任何色值** ✓ 全部从页面上读 ✓
+        */
+        function 同步状态栏色() {
+          /*
+            meta 由**本函数自己创建** ✓（HTML 里不写 ✗ 避免写死色值 ✓）
+            必须插在 `<head>` 里 ✓ `<head>` 还没解析完就先插到 `<html>` 上 ✓
+            浏览器两种位置都认 ✓（Chrome/Edge 实测 ✓）
+          */
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (!m) {
+            m = document.createElement('meta');
+            m.setAttribute('name', 'theme-color');
+            (document.head || document.documentElement).appendChild(m);
+          }
+          try {
+            /*
+              ⚠️ 2026-10-19 修正（用户：平板上 PWA 状态栏颜色不对 ✗）
+              上一版取 `body` 的底色 ✗ ——
+                · 首页 / 列表页：body = `--bg-canvas`（面板灰）✓ 对 ✓
+                · **文章页**：body 也是面板灰 ✗ 但**看见的是 `.正文区` 的纸色** ✗
+                  平板屏幕宽 ✓ 上面那片"纸"很大 ✓ 状态栏却是灰的 ✗ 很割裂 ✓
+              → 改成：**优先取 `.正文区`**（文章页的可见面 ✓）
+                      没有就取 `body`（首页/列表页 ✓）
+              两者取的都是 `backgroundColor` ✓ 不写死任何色值 ✓
+            */
+            /*
+              ⚠️ 2026-10-20 用户定：状态栏颜色 = **主页版面色** ✓
+              主页用 `--bg-canvas` ✓ 这里统一读 `<html>` 的 ✓
+              （原来读 `.正文区` 的纸色 ✗ 平板 PWA 上割裂 ✗）
+            */
+            var c = getComputedStyle(document.documentElement).backgroundColor;
+            /*
+              没有背景就退回 body ✓
+              ⚠️ 不写任何颜色字面量 ✗（守卫 check-colors 会拦 ✓ 本项目铁律 ✓）
+              只判断"有没有值" ✓ —— `.正文区` 一定有背景 ✓ 极少为空 ✓
+            */
+            if (!c) c = getComputedStyle(document.body).backgroundColor;
+            if (c) m.setAttribute('content', c);
+          } catch (e) {
+            /* 读不到就保留兜底值 ✓ */
+          }
+        }
+        // 立即试一次（meta 已在的话就设上 ✓ 不在的话下面那次会补 ✓）
+        同步状态栏色();
+        // meta 解析完之后再补一次 ✓（解决"首屏不对、要切主题才对"✗）
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', 同步状态栏色);
+        }
+        // 用户切主题 / 页面切换背景时也跟上 ✓
+        new MutationObserver(同步状态栏色).observe(根, {
+          attributes: true,
+          attributeFilter: ['data-theme'],
+        });
+      })();
+    </script>
+
+    <title>{title}</title>
+    {/*
+      ⚠️ 测试期（`允许索引 = false`）**整站加上 noindex** ✓
+         robots.txt 是"请求"✗ 这个 meta 是"明示"✓ 两个一起最稳 ✓
+         定稿后改 `src/lib/站点开关.ts` 一个字就全放开 ✓
+    */}
+    {!可索引 && <meta name="robots" content="noindex, nofollow" />}
+    <meta name="description" content={description} />
+
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link
+      rel="icon"
+      href="/favicon-dark.svg"
+      type="image/svg+xml"
+      media="(prefers-color-scheme: dark)"
+    />
+    <link rel="alternate icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    {/*
+      ══ PWA（2026-10-17）══════════════════════════════════════════
+      manifest 让"添加到主屏幕"变成**真正的应用** ✓（无地址栏 ✓ 全屏 ✓）
+      文件在 `public/manifest.webmanifest` ✓（theme/background = 纸白，与阅读底色一致 ✓）
+      ⚠️ 安装要求 **HTTPS 或 localhost** ✗ ——
+         局域网 http://192.168.31.174:4321 是**不安全上下文** ✗ → 手机装不上 ✗
+         部署到 awuwa.fun（有 HTTPS ✓）之后才能装 ✓
+    */}
+    {/*
+      正文字体 **预加载**（用户 2026-10-18：「手机上的渲染总有几率出问题，回退到系统字体」）
+      症状：字体文件到得慢 ✗ `font-display: swap` 就先拿系统字体顶上 ✗ 然后才换 ✓
+      → 看起来像"字体抽风" ✓ 手机网络慢时尤其明显 ✗
+      这个 preload 让浏览器**在建 CSS 之前**就开始下正文字体 ✓
+      能明显减少"先用系统字体"的时间 ✓
+      ⚠️ 只 preload **最常用的 400 字重** ✓（全部 6 个都 preload 反而拖慢 ✗）
+    */}
+    {/*
+      ⚠️ 2026-10-23 修：这里原来写死 preload `/fonts/正文-子集.woff2`
+         —— 那是 2026-10-18 之前的**旧子集**，现在没有任何 @font-face 引用它 ✗
+         结果每次打开页面都白下 ~954KB，还占着高优先级 ✗（用户报"翻页卡一下"）
+
+      现在按用户当前选的字体 preload 400 字重的那一个：
+        宋体 → 宋-400-常；黑体 → 黑-400-常；本地导入的字体 → 不 preload
+      用内联脚本动态建 <link>，因为选择存在 localStorage 里。
+    */}
+    <script is:inline>
+      (function () {
+        var 选 = 'song';
+        try {
+          选 = localStorage.getItem('awuwa.font') || 'song';
+        } catch (e) {}
+        if (选.indexOf('local:') === 0) return;
+        var 文件 = 选 === 'hei' ? '黑-400-常.woff2' : '宋-400-常.woff2';
+        var 链接 = document.createElement('link');
+        链接.rel = 'preload';
+        链接.as = 'font';
+        链接.type = 'font/woff2';
+        链接.crossOrigin = 'anonymous';
+        链接.href = '/fonts/' + encodeURIComponent(文件) + '?v=20261019';
+        document.head.appendChild(链接);
+      })();
+    </script>
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    {/*
+      状态栏颜色（2026-10-17 用户：装成 PWA 后「顶部白条很难看，不能跟随主题」）
+      原理：安卓的 PWA 在 standalone 模式下，**状态栏取 theme-color** ✓
+             而 manifest 里的 `theme_color` 是**静态**的 ✗ 只认一个值 ✗
+      → 所以这里放一个 `<meta>` ✓ 再由下面的脚本**随主题改写** ✓
+        纸白/米黄 → 各自的底色 ✓ 深色 → 深底 ✓ 状态栏就永远融进页面 ✓
+      ⚠️ 下面这个值是**首屏兜底**（纸白）✓ 脚本一跑就会按实际主题覆盖 ✓
+    */}
+    {/*
+      状态栏颜色的 meta **不在这里写** ✗（2026-10-19）
+      原因：写死一个十六进制色值违反"颜色不许有第二个来源"✦
+            而 `check-colors-allow` 豁免注释必须**同行** ✗ 同行又会被 Astro 吃掉属性 ✗
+      → 改由下面的引导脚本**动态创建** ✓ 颜色从 CSS 变量读 ✓ 不写死 ✓
+    */}
+
+    {/*
+      RSS 自动发现（2026-10-17）
+      有了这条，读者只要把 https://www.awuwa.fun 粘进 Feedly / Inoreader / Thunderbird，
+      阅读器会**自己找到** /rss.xml ✓ 不用手动填地址 ✓
+    */}
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      title="水晶生态站 · RSS"
+      href="/rss.xml"
+    />
+  </head>
+  <body>
+    <slot />
+    <script is:inline>
+      /*
+        注册 Service Worker ✓（PWA 可安装的必要条件之一 ✓）
+        ⚠️ 只在 **安全上下文**（HTTPS / localhost）才会成功 ✓
+           局域网 http 访问时 `navigator.serviceWorker` 干脆不存在 ✓
+           → 所以这里要判空 ✓ 否则会在控制台刷错误 ✗
+      */
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('/sw.js').catch(function () {
+            /* 注册失败不影响网页本身 ✓ 静默忽略 ✓ */
+          });
+        });
+      }
+    </script>
+    <!-- 新版本提示条：全站每页都有（首页/书目/文章/本地书，所有阅读模式都被覆盖） -->
+  <VersionBar />
+
+    <!-- 左下角「色」按钮：全站每页都有（用户要求主页与列表页也要能切配色） -->
+  <ThemeButton />
+</body>
+</html>
+
+<style is:global>
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  /*
+    ⚠️ 2026-10-20 修「平板 PWA 所有页面都能上下滑、底部露出白」✗
+
+    原因：`min-height: 100dvh` ✗
+      `dvh` = **动态视口** ✓ 它按"地址栏收起后"的最大可视高度算 ✗
+      而 PWA（standalone）里系统还可能叠一层安全区 ✗
+      → 页面比**真正看得见**的区域**高几十像素** ✗
+      → 于是**短页面也能滑** ✗ 底部露出系统白底 ✗（用户实测：首页都能滑 ✓）
+
+    修法：
+      `html` 用 `height: 100%` ✓ 直接取**可视区**高度 ✓ 不玩动态单位 ✗
+      `body` 用 `min-height: 100%` ✓ —— 内容长了照样撑高 ✓ 但短了不会超 ✗
+      `overflow-x: hidden` 防横向滑动条 ✓
+  */
+  /*
+    ⚠️ 2026-10-20 用户报：PWA 底部有一条浅色 ✗
+      用户观察到的规律非常准：
+        「平板上很多 APP 打开的一瞬间底部都有这一条，但最终颜色会正确」
+        「这一条大概就是小米平板圆角的部分」
+      → **不是系统多画的** ✗ 是**我们的页面没铺到物理屏幕边缘** ✗
+        其他 APP 的背景铺到底 ✓ 把系统那条盖住了 ✓
+        而 `html` 的高度只到**可视区** ✗
+        底部圆角 / 手势区（`env(safe-area-inset-bottom)`）露的是**画布色** ✗
+
+    ⚠️ 关键洞察：
+      `html` 的 background **会传播到整个画布** ✓ 包括安全区 ✓
+      （这是 CSS 规范：根元素的 background 铺满 canvas ✓）
+      而 `body` 的 background **只在 body 的盒子里** ✗
+      → 所以**安全区那块的颜色，由 `html` 说了算** ✓
+      → 把 `html` 刷成**阅读底色** ✓ 安全区就跟页面**同色** ✓ 那条就消失了 ✓
+      （首页/列表页本来就有自己的 body 背景盖住 ✓ 不受影响 ✓）
+
+    高度仍用 `100%` ✓（`100dvh` 会让短页面也能滑 ✗ 那是另一个已修的问题 ✓）
+  */
+  html {
+    /*
+      ⚠️ 2026-10-20 用户定：「黑白边全都变成**主页版面的颜色**」✓
+      主页（首页/列表页）的底色就是 `--bg-canvas` ✓
+      → `html` 用它 ✓ 这样**安全区、圆角、页面最外层**都是主页那个色 ✓
+        不再有"一条黑 / 一条白"✗ 全站统一 ✓
+    */
+    background: var(--bg-canvas);
+    /*
+      ⚠️ 2026-10-20 晚修正：`height: 100%` → `100dvh` ✗
+
+      背景：manifest 加了 `display_override: ["fullscreen"]` ✓
+            平板 PWA 现在是**真全屏** ✓（状态栏和底部条都没了 ✓）
+
+      问题：`100%` 是相对**初始包含块**算的 ✗
+            在 fullscreen 模式下那个包含块**包含了状态栏区域** ✗
+            → 页面比真正能显示的区域**高一点** ✗
+            → 首页的 flex 居中**偏高** ✗ 阅读器能**微滚** ✗
+
+      修法：`100dvh` ✓ 按**实际可视高度**算 ✓ 全屏模式下 = 屏幕高 ✓
+            （之前在 standalone 下用 dvh 会多算 ✗ 现在全屏了 ✓ 情况反过来了 ✓）
+    */
+    height: 100svh;
+    overflow-x: hidden;
+  }
+
+  /*
+    亚像素溢出收敛（2026-10-20）
+    系统栏出现/消失时，视口高度会抖几个像素，而页面高度是加载那一刻算的。
+    结果就是"内容明明没超，却能微微上下滑一下"。
+    这里只在溢出 ≤ 4px 时把纵向滚动裁掉；真正很长的页面（文章正文）不受影响。
+    用属性选择器而不是内联样式，避免和阅读器"打开面板锁滚动"的内联样式互相覆盖。
+  */
+  html[data-fit] {
+    overflow-y: hidden;
+  }
+
+  /*
+    恢复阅读位置期间把正文藏起来（见 <head> 里的说明）。
+    用 visibility 而不是 display：后者会让元素量不到尺寸，排版就算不了。
+    这期间用户看到的是一页底色，不是错位的开头。
+  */
+  html[data-restoring] .正文区 {
+    visibility: hidden;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    background: var(--bg-canvas);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a {
+    color: var(--accent);
+  }
+
+  /* 键盘可达性：只在键盘操作时显示焦点环 */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+</style>

@@ -1,0 +1,2553 @@
+---
+/**
+ * 阅读器外壳（阶段 3.1）
+ *
+ * 本步只做**外壳与开关**，面板内容一律是占位说明：
+ *   · 「字」面板（右）→ 内容在 3.2
+ *   · 「节」目录（左）→ 内容在 3.7
+ *   · 「搜」模态      → 内容在 3.9 / 3.10
+ *
+ * 用户 2026-10-14 的规则（docs/06-阅读器-需求与阶段拆分.md §一）：
+ *   0. 点「字」→ 右侧悬浮面板滑出，**遮住阅读区一部分**；点阅读区 → 收起
+ *   3. 点「节」→ 目录**从左侧悬浮滑出**；点非目录区域 → 关闭；**「字」与「节」不能同时打开**
+ *   4. 「搜」→ 悬浮窗；**打开时页面其余元素不可用、不可点击**
+ *
+ * 外观依据：设计规范 §2.3（目录抽屉**不用半透明遮罩**）、§4.4（圆钮位置与不透明度）
+ */
+import RoundButton from './RoundButton.astro';
+import SearchUI from './SearchUI.astro';
+import TypePanel from './TypePanel.astro';
+---
+
+<div class="阅读器UI" data-reader>
+  <!-- ① 左侧：目录抽屉（阶段 3.7 填内容） -->
+  <aside
+    id="reader-toc"
+    class="面板 面板--左"
+    data-surface="toc"
+    tabindex="-1"
+    aria-label="目录"
+    hidden
+  >
+    <div class="面板首">
+      <h2 class="面板题">目录</h2>
+    </div>
+    <!--
+      ⚠️ 这里是**访客可见**的文字，所以只写"对访客有意义"的内容。
+         「章节列表 / 当前章高亮 / 点击跳转」由**阶段 3.7** 填入 —— 这类
+         开发进度说明属于**代码注释**，不要写进 UI（用户 2026-10-15 的要求：
+         「网页是给大家看的，不是给我一个人检修的」）。
+    -->
+    <!--
+      章节列表（阶段 3.7）：由脚本从正文的 `<h1>` 生成 ——
+      本书 45 个 h1 = 书名 + 44 章。滚动时自动高亮当前章，点击跳转。
+    -->
+    <nav class="目录" aria-label="章节目录">
+      <ol class="目录列表" data-toc-list></ol>
+    </nav>
+  </aside>
+
+  <!-- ② 右侧：「字」排版面板（阶段 3.2 填内容） -->
+  <aside
+    id="reader-type"
+    class="面板 面板--右"
+    data-surface="type"
+    tabindex="-1"
+    aria-label="排版设置"
+    hidden
+  >
+    <div class="面板首">
+      <!--
+        标题用「设置」而不是按钮上的「字」—— 与「节」按钮打开的面板标题是「目录」同一逻辑
+        （按钮名是简称，面板标题说明里面是什么）。用户 2026-10-15 要求。
+      -->
+      <h2 class="面板题">设置</h2>
+      {/*
+        ⚠️ 移动端全屏之后**必须有关闭按钮** ✗（用户 2026-10-17 第 9 条也要求过）
+        因为面板铺满整屏 → 「字」按钮被盖住了 ✗ 又没有 Esc ✗
+        → 只有一个右上角的叉号能退出 ✗ 否则用户会以为卡死 ✓
+        桌面端它也显示 ✓（不影响，本来就是好习惯 ✓）
+      */}
+      <button type="button" class="面板关" data-reader-close aria-label="关闭设置">
+        <span aria-hidden="true">×</span>
+      </button>
+    </div>
+    <TypePanel />
+  </aside>
+
+  <!--
+    ③ 「搜」的两个区域（阶段 3.9）—— 用户 2026-10-15 定的形态：
+       「按下"/"或者搜索键，呼出底部的搜索框，输入搜索后，画面中央的浮窗列出可以点的
+        段落列表，二者互不干扰。而按下 Ctrl+F，则只呼出系统自带的搜索。」
+
+    ⚠️ 这**不是全屏模态**（3.1 那版是模态 + 遮罩，本阶段按用户要求改掉）：
+       没有遮罩，阅读区仍然可见可读。
+       「互不干扰」= 两个区域**同时存在、同时可用**，不是二选一。
+  -->
+
+  <SearchUI 模式="页内" />
+
+  <!--
+    章节名胶囊（阶段 3.8）：滚动 / 拖动浏览器滚动条时，在**底部正中**浮出，
+    显示"当前跨过屏幕中央"的一级标题；宽度随标题长度自适应。
+    用户 2026-10-15 决定：**不做自定义滑块**，直接用浏览器自带滚动条。
+  -->
+  <div class="章节胶囊" data-chapter-pill hidden></div>
+
+  <!-- ③·五 快捷键说明（GNOME 官方标准是 Ctrl+?；GitHub 惯例是 ?，两个都支持） -->
+  <div
+    id="reader-help"
+    class="模态"
+    data-surface="help"
+    tabindex="-1"
+    role="dialog"
+    aria-modal="true"
+    aria-label="快捷键"
+    hidden
+  >
+    <div class="模态框 模态框--窄">
+      <div class="面板首 面板首--模态">
+        <h2 class="面板题">快捷键</h2>
+        <button type="button" class="关闭" data-reader-close aria-label="关闭快捷键说明">
+          <span aria-hidden="true">×</span>
+        </button>
+      </div>
+      <div class="模态体">
+        <dl class="键表">
+          <dt><kbd>[</kbd> <span class="或">或滚轮左拨</span></dt>
+          <dd>打开目录 / 收起设置</dd>
+          <dt><kbd>]</kbd> <span class="或">或滚轮右拨</span></dt>
+          <dd>打开设置 / 收起目录</dd>
+          <dt><kbd>/</kbd></dt>
+          <dd>搜索</dd>
+          <dt><kbd>?</kbd></dt>
+          <dd>本说明</dd>
+          <dt><kbd>Esc</kbd></dt>
+          <dd>收起当前面板</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <!-- ④ 三个圆钮 -->
+  <RoundButton controls="reader-type" name="type" label="字" title="字：排版设置" slot="top" keyshortcut="]" />
+  <RoundButton controls="reader-search" name="search" label="搜" title="搜：搜索" slot="mid" keyshortcut="/" />
+  <RoundButton controls="reader-toc" name="toc" label="节" title="节：目录" slot="low" keyshortcut="[" />
+
+  <!--
+    上/下一章（M5，用户 2026-10-17：「请您做上下章按钮吧」）
+    桌面端：左下 / 右下（原按钮已整体上移一档 ✓）
+    移动端：贴着进度条细线的左右两端（CSS 里单独调）✓
+    ⚠️ 它们**不是面板开关**，所以传 `动作=` 而不是让 RoundButton 输出
+       `data-reader-toggle`（否则会被面板的点击处理器当成"开关面板"）✓
+  -->
+  <RoundButton 动作="data-chapter-prev" name="chapter-prev" label="－" title="上一章" slot="prev" />
+  {/*
+    ⚠️ 2026-10-18 用户：「把阅读器里面的 '+' 按钮**原位挪出来**，样式也不变，
+       保留圆形，然后改成 '?'，功能变成投稿指南」
+    → 原「下一章」的 ＋ 被**征用**了 ✗ 它的翻章功能由**进度条拖动 / 芯片**承担 ✓
+      底部胶囊拖动仍可跳章 ✓
+  */}
+  <RoundButton 动作="data-chapter-next" name="chapter-next" label="＋" title="下一章" slot="next" />
+
+
+  <!--
+    移动端底部进度条（阶段 3.13 · M3）
+    用户 2026-10-16 第 3 条：「想要进度条**平时变得很细**但**同时也显示出进度**，能**直接点拖**」
+    → 视觉就一根 3px 细线（贴底），填充色即进度；**
+      但命中区有 32px 高**，所以手指点得到、拖得动 ✓
+    只在移动端出现（CSS 用 `data-device` 控制，与桌面**互斥** ✓）
+  -->
+  <div class="进度条" data-progress-bar>
+    <div class="进度条轨道" data-progress-track>
+      <div class="进度条线">
+        <div class="进度条已读" data-progress-fill></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  /*
+    ⚠️ 这里原来有一条**占位规则**：
+        @media (max-width: 640px) { .阅读器UI { display: none } }
+      —— 早期为了"移动端以后再单独做"临时藏掉整个阅读器 UI。
+      **2026-10-16 已删除**，理由有两条：
+        ① 现在**就是**做移动端（3.13），圆钮与面板在手机上必须可用 ✓
+        ② 它用的是**屏宽**判断（≤640px），而设备判定早已改成
+           `data-device`（浏览器标识符 / 屏幕比例）——
+           两种判据混用正是用户说的"两套不能混淆"要避免的 ✗
+
+      📌 这个占位规则的代价很隐蔽：`display: none` 会把子树里
+         **`position: fixed` 的圆钮一起藏掉**（本来是"只藏面板"的意图 ✗），
+         于是手机上「字」「搜」「节」全都不见了，只剩左下角那个
+         不在 ReaderUI 里的「色」—— 用户是在看 M1 截图时发现"多出一块面板色"
+         才顺藤摸瓜查出来的 ✓
+  */
+
+  /*
+    ⚠️⚠️ 这一条是**必须的**，别删。
+
+    `hidden` 属性只是 **UA 样式表**里的 `display: none`。
+    作者样式只要给同一个元素写了 `display`，就会把它覆盖掉（作者 > UA）。
+    本组件的 `.模态` 写了 `display: grid`，于是 `hidden` **形同虚设**：
+    模态以 `opacity: 0` **铺满整个视口**，把页面上所有点击
+    （三个圆钮、返回键、正文）**全部吃掉**。
+
+    → 2026-10-15 用户实测报的就是这个：「按钮看得见、点不动，返回键也点不动」。
+    → 用一条特异性足够的规则（类 + 属性）兜住所有"面"。
+
+    📌 **为什么自动化测试当时没发现**：测试用的是 `element.click()`（**程序化点击**），
+       它**绕过命中检测**，恰好绕过了唯一坏掉的东西。
+       修完后测试里加了 `document.elementFromPoint()` 断言（见下面脚本）。
+  */
+  .阅读器UI [hidden] {
+    display: none;
+  }
+
+  /* ── 面板通用 ───────────────────────────────────────────── */
+  .面板 {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    z-index: var(--z-panel);
+    overflow-y: auto;
+    /* 面板自己滚动，不带动页面；滚到底也不要"传染"给阅读区
+       （用户 2026-10-15 要求：把鼠标移出面板才能滚阅读区） */
+    overscroll-behavior: contain;
+  }
+
+  .面板:focus {
+    /* 面板被聚焦时不画焦点圈（它是容器，不是控件） */
+    outline: none;
+  }
+
+  /*
+    左：目录抽屉。
+    ✅ 2026-10-15 用户改定：**与右侧「字」面板风格完全一致** ——
+       浮出层色 + 阴影（原为"页面底色 + 1px 分隔线"的扁平抽屉，用户认为两个侧栏风格不一致）。
+    ⚠️ 阴影方向是**镜像**的：右面板的阴影往左投，左面板的阴影要往右投
+       → 用 `--drawer-shadow`（正 x 偏移），不要直接复用 `--panel-shadow`。
+    📌 仍然**不加半透明遮罩**（设计规范 §2.3，Kasymas 定案：保持通透）。
+  */
+  .面板--左 {
+    left: 0;
+    width: var(--toc-w);
+    background: var(--bg-float);
+    box-shadow: var(--drawer-shadow);
+    z-index: var(--z-drawer);
+    transform: translateX(-100%);
+    transition: transform var(--dur-2) var(--ease-inout);
+  }
+
+
+  /* 右：「字」面板。浮在阅读区之上，用浮出层色 + 左边缘阴影 */
+  .面板--右 {
+    right: 0;
+    width: var(--panel-w);
+    background: var(--bg-float);
+    box-shadow: var(--panel-shadow);
+    transform: translateX(100%);
+    transition: transform var(--dur-2) var(--ease-inout);
+  }
+
+  .面板.是开的 {
+    transform: none;
+  }
+
+  .面板首 {
+    position: sticky;
+    top: 0;
+    padding: 20px 20px 14px;
+    background: inherit;
+  }
+
+  .面板题 {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: 1.15rem;
+    line-height: 1.4;
+    border: 0;
+  }
+
+  .占位 {
+    padding: 4px 20px 28px;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    line-height: 1.75;
+  }
+
+  .占位 p {
+    margin: 0 0 0.8em;
+  }
+
+  .占位 strong {
+    color: var(--fg);
+  }
+
+  .清单 {
+    margin: 0 0 0.8em;
+    padding-left: 1.1em;
+  }
+
+  .清单 li {
+    margin: 0.2em 0;
+  }
+
+
+  .附注 {
+    color: var(--fg-dim);
+    font-size: 0.92em;
+    opacity: 0.85;
+  }
+
+  /* ── 「搜」模态 ─────────────────────────────────────────── */
+  .模态 {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-panel);
+    /* 遮罩：表达"此时页面其余部分不可点" */
+    background: var(--modal-backdrop);
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
+
+  .模态.是开的 {
+    opacity: 1;
+  }
+
+  .模态:focus {
+    outline: none;
+  }
+
+  .模态框 {
+    width: min(560px, 100%);
+    max-height: min(72vh, 680px);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-float);
+    border-radius: 10px;
+    overflow: hidden;
+    transform: translateY(8px) scale(0.985);
+    transition: transform var(--dur-2) var(--ease-out);
+  }
+
+  .模态.是开的 .模态框 {
+    transform: none;
+  }
+
+  .面板首--模态 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 12px 14px 20px;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .模态体 {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-top: 8px;
+  }
+
+
+  /* 快捷键说明浮层 */
+  .模态框--窄 {
+    width: min(440px, 100%);
+  }
+
+  .键表 {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 18px;
+    align-items: baseline;
+    margin: 0 0 18px;
+    padding: 0 20px;
+    font-family: var(--font-ui);
+    font-size: 0.9rem;
+  }
+
+  .键表 dt {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .键表 dd {
+    margin: 0;
+    color: var(--fg-dim);
+  }
+
+  .或 {
+    color: var(--fg-dim);
+    font-size: 0.85em;
+    /* 允许「或滚轮左拨」折行，避免把弹框撑宽 */
+    white-space: nowrap;
+  }
+
+  kbd {
+    display: inline-block;
+    min-width: 1.7em;
+    padding: 2px 6px;
+    border: 1px solid var(--fab-stroke);
+    border-radius: 4px;
+    background: var(--bg-content);
+    color: var(--fg);
+    font-family: var(--font-code);
+    font-size: 0.85em;
+    line-height: 1.4;
+    text-align: center;
+  }
+
+  /* 无障碍：系统开启「减少动态效果」→ 不做滑动与淡入，直接切换 */
+  /*
+    ══ 移动端：设置面板改成**全屏**（2026-10-17 用户要求）══════════════
+    用户原话：「移动端阅读器，搜索和设置栏仍然是电脑端的形式，我需要将其改成全屏」
+              「设置栏直接全屏，布局不需要更改」
+    → 只改**尺寸**，里面的一切布局原样保留 ✓
+      抽屉的滑入动画也保留 ✓ 只是终态铺满整屏 ✓
+      手机上点「字」→ 面板从右侧滑入并**占满全屏** ✓
+  */
+  :root[data-device='mobile'] .面板--右 {
+    left: 0;
+    right: 0;
+    width: 100%;
+    /*
+      全屏之后就没有"面板之外的空白"可点了 ✗
+      → 关闭只能靠：再点一次「字」✓ 或按 Esc ✓ 或**点面板里的叉号** ✓
+        （叉号见下面 `.面板关` 的样式 ✓）
+    */
+  }
+
+  /* 全屏面板里补一个右上角的关闭叉号 ✓（手机上很好点 44×44 ✓）*/
+  :root[data-device='mobile'] .面板--右 .面板首 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg-float);
+  }
+
+  /* 标题行：标题靠左、叉号靠右 ✓ */
+  .面板--右 .面板首 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  /* 关闭叉号：44×44 的点击区 ✓（手机上要好点 ✓） */
+  .面板关 {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    /*
+      用户 2026-10-17：「请把设置页面的关闭按钮也改成和搜索界面的同样的圆形关闭按钮」
+      → 与 `搜索.css` 里的 `.浮层关` **同一套外观** ✓
+        （圆形底 `--bg-canvas` ✓ 悬停加深 ✓ 44×44 ✓）
+    */
+    background: var(--bg-canvas);
+    color: var(--fg-muted);
+    font-family: var(--font-ui);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .面板关:hover {
+    color: var(--fg);
+    background: var(--toc-hover-bg);
+  }
+
+  .面板关:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .面板,
+    .模态,
+    .模态框 {
+      transition: none;
+    }
+    .面板--左,
+    .面板--右 {
+      transform: none;
+    }
+  }
+</style>
+
+<!--
+  ⚠️⚠️ 目录列表的样式**必须放在 `is:global` 的样式块里**。
+
+  原因：Astro 的作用域样式会给模板里的元素加 `data-astro-cid-*` 属性，
+  规则形如 `.目录项[data-astro-cid-xxx]`。
+  而 `.目录项` 是**脚本动态创建**的按钮 —— 它没有那个属性 → **规则一条都不匹配** ✗
+  （症状：我明明写了 `display: block`，但它退回 button 的 UA 默认 `inline-block`，
+   于是整个目录排成了横排。）
+-->
+<style is:global>
+  /*
+    章节名胶囊：底部正中、与「色」「节」同一高度；
+    `width: max-content` → **宽度随标题文本长度变化**（用户明确要求）。
+  */
+  .章节胶囊 {
+    position: fixed;
+    /*
+      居中用**标准块居中**（left/right 都为 0 + margin auto + width:max-content），
+      不用 `left:50% + translateX(-50%)` —— 后者实测会差几个像素，
+      而且宽度变化时要等重排才对得准。
+    */
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset));
+    z-index: var(--z-fab);
+
+    width: max-content;
+    max-width: min(70vw, 420px);
+    padding: 10px 16px;
+    border-radius: 999px;
+
+    background: var(--bg-float);
+    box-shadow: var(--panel-shadow);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-weight: 500;
+    font-size: 0.88rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    /* 淡入淡出，不做位移，免得看着"跳" */
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out);
+    pointer-events: none;
+  }
+
+  .章节胶囊[hidden] {
+    display: none;
+  }
+
+  /* ══ 移动端底部进度条（M3）══════════════════════════════════════
+     桌面**不显示**（桌面用的是浏览器自带滚动条 + 章节胶囊，见用户 2026-10-15 的决定）✓ */
+  .进度条 {
+    display: none;
+  }
+
+  /* 桌面版 + 触屏（模式 B）也要显示进度条，并且可拖（用户要求）*/
+  :root[data-device='desktop'][data-touch] .进度条 {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-slider);
+    display: block;
+    /*
+      遮罩高度 = 安全区 + 40px（线在第 24px 处，见下）
+      ⚠️ 它只负责**挡文字**，所以 `pointer-events: none` ——
+         真正接收点击/拖动的是里面那条**内缩的轨道** ✓
+         （用户 2026-10-16 第 3 条：进度条不该横穿整屏、两端要点得到）
+    */
+    height: calc(env(safe-area-inset-bottom, 0px) + 40px);
+    pointer-events: none;
+    /*
+      ⚠️⚠️ 这一条是用户 2026-10-16 报的两个问题的第二个：
+      「**进度条区域要屏蔽掉文字**」——
+      连续滚动时正文会从这条区域**底下穿过去** ✗（正文的 padding-bottom 只在
+      文档**末尾**起作用，滚到中间时文字照样经过这里）。
+      所以给整条区域铺**不透明的阅读底色**（`--bg-content`，与正文同色）：
+        · 文字到这里被挡住 ✓
+        · 因为同色，看起来不像"加了一根工具栏"，而是正文到此为止 ✓
+    */
+    background: var(--bg-content);
+    touch-action: none; /* 拖动由脚本处理，别让页面跟着滚 */
+    cursor: pointer;
+  }
+
+  /*
+    ⚠️ 模式 B 下进度条必须压在按钮**下面**（2026-10-22 用户报「控件被进度条挡住」）
+    移动端那条规则设的是 calc(var(--z-slider)+1)，桌面按钮用的是 --z-fab，
+    两者在模式 B 下高低关系不对，按钮被盖住 ✗ → 这里把进度条压到 1 ✓
+  */
+  :root[data-device='desktop'][data-touch] .进度条 { z-index: 1; }
+  :root[data-device='desktop'][data-touch] .进度条轨道 { z-index: 2; }
+
+:root[data-device='mobile'] .进度条 {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-slider);
+    display: block;
+    /*
+      遮罩高度 = 安全区 + 40px（线在第 24px 处，见下）
+      ⚠️ 它只负责**挡文字**，所以 `pointer-events: none` ——
+         真正接收点击/拖动的是里面那条**内缩的轨道** ✓
+         （用户 2026-10-16 第 3 条：进度条不该横穿整屏、两端要点得到）
+    */
+    height: calc(env(safe-area-inset-bottom, 0px) + 40px);
+    pointer-events: none;
+    /*
+      ⚠️⚠️ 这一条是用户 2026-10-16 报的两个问题的第二个：
+      「**进度条区域要屏蔽掉文字**」——
+      连续滚动时正文会从这条区域**底下穿过去** ✗（正文的 padding-bottom 只在
+      文档**末尾**起作用，滚到中间时文字照样经过这里）。
+      所以给整条区域铺**不透明的阅读底色**（`--bg-content`，与正文同色）：
+        · 文字到这里被挡住 ✓
+        · 因为同色，看起来不像"加了一根工具栏"，而是正文到此为止 ✓
+    */
+    background: var(--bg-content);
+    touch-action: none; /* 拖动由脚本处理，别让页面跟着滚 */
+    cursor: pointer;
+  }
+
+  /*
+    轨道 = **真正可点可拖的区域**。
+    ⚠️ 左右各内缩 `16 + 44 + 12 = 72px`：
+       给左右两端的「上一章 / 下一章」圆钮**留位**（用户 2026-10-16 第 3 条
+       「左右侧也要预留出章节跳转按钮」）✓
+       同时也解决了"两端在曲面屏上点不到" ✓
+  */
+  .进度条轨道 {
+    position: absolute;
+    left: 72px;
+    right: 72px;
+    /*
+      ⚠️ 用户第 1 条：「条还是太低了，请再往上抬 8px」
+         → 从 16px 抬到 **24px**（再叠加安全区）✓
+    */
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+    /*
+      命中区 **48px**，但**看得见的只有底下 3px** ✓
+      ⚠️ 用户 2026-10-17：「那个条的触发区域太窄了，请改宽一点，
+         至少要和粗条本身的宽度一样宽」
+         → 32px 提到 **48px**（拇指垂直方向的容错更大 ✓）
+         · 纵向：从线的位置**向上** 48px 都可按 ✓
+         · 横向：仍是左右各内缩 72px（给章节按钮留位，用户上一轮要求 ✓）
+         · 不与圆钮冲突：圆钮在屏幕两端 16~60px 处，而轨道从 72px 才开始 ✓
+    */
+    height: 48px;
+    pointer-events: auto;
+    touch-action: none;
+    cursor: pointer;
+  }
+
+  .进度条线 {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--hairline);
+    /* 展开/收起要有过渡，才是番茄那种"胖起来"的手感 */
+    transition: height var(--dur-1) var(--ease-out);
+    /* 圆球手柄比线高，要让它露出来 */
+    overflow: visible;
+  }
+
+  .进度条已读 {
+    position: relative;
+    width: 0;
+    height: 100%;
+    border-radius: 999px;
+    /* 主题色（与搜索结果条同一族：纸白/深色=蓝、米黄=红）*/
+    background: var(--capsule-fg);
+  }
+
+  /*
+    ── 圆球手柄 ───────────────────────────────────────────────
+    平时尺寸 0（看不见），**按住进度条时**才长成 20px 的圆球 ✓
+    挂在"已读"的右端 → 天然跟着进度走 ✓
+  */
+  .进度条已读::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 0;
+    height: 0;
+    border-radius: 50%;
+    background: var(--capsule-fg);
+    transform: translate(50%, -50%);
+    transition:
+      width var(--dur-1) var(--ease-out),
+      height var(--dur-1) var(--ease-out);
+    pointer-events: none;
+  }
+
+  /* ══ 按住时展开（M4）════════════════════════════════════════════
+     用户 2026-10-16：「请看图，这是番茄小说的进度条，请您借鉴这个进度条」——
+     番茄那个是"细线 → 按住变成粗条 + 圆球" ✓
+     判据用轨道上的 `data-按着`（脚本在 pointerdown/up 时写/删）✓ */
+  .进度条轨道[data-按着] .进度条线 {
+    height: 12px;
+  }
+
+  .进度条轨道[data-按着] .进度条已读::after {
+    width: 20px;
+    height: 20px;
+  }
+
+  .章节胶囊[data-显示='1'] {
+    opacity: 1;
+  }
+
+  /*
+    ⚠️ 移动端把章节胶囊**抬到进度条遮罩之上**（用户 2026-10-16 第 2 条：
+    「进度条把标题胶囊挡住了」）。
+    遮罩高 40px、`--z-slider`(40) 又比胶囊的 `--z-fab`(35) 高 ✗，
+    所以既要**抬高位置**、也要**提 z-index** ✓
+  */
+  :root[data-device='mobile'] .章节胶囊 {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 40px + 10px);
+    z-index: calc(var(--z-slider) + 1);
+  }
+/* ── 目录（阶段 3.7）────────────────────────────────────────
+   形态照 Kasymas 参考图：每行 = **编号 + 空格 + 章节名**；
+   当前章 **文字与左侧竖条都用红色**（用户 2026-10-15 定：目录配色固定为红）；
+   其余项常规前景色、无背景；悬停用中性的 --toc-hover-bg。
+   ⚠️ 抽屉本身**不要 1px 分隔线**：设计规范 §2.3 已改为「与『字』面板一致，
+      只用 --bg-float + --drawer-shadow」（用户看过实际效果后改的）。 */
+.目录 {
+  padding-bottom: 28px;
+}
+
+.目录列表 {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.目录项 {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  /* 左侧留 3px 给"当前章竖条"；常态透明，避免高亮时文字左右跳动 */
+  padding: 9px 16px 9px 15px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: none;
+  color: var(--fg);
+  /* ✅ 用户 2026-10-15：目录也用**界面字体**（现已是衬线），且**当前字重太轻**，加重 */
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-out),
+    color var(--dur-1) var(--ease-out);
+}
+
+.目录项:hover,
+.目录项:focus-visible {
+  background: var(--toc-hover-bg);
+}
+
+.目录项:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* 当前章：**红色**（--toc-active-bar 在三套主题里都是红，用户指定） */
+.目录项[aria-current='true'] {
+  color: var(--toc-active-bar);
+  border-left-color: var(--toc-active-bar);
+  font-weight: 700;
+}
+
+/* 书名与正文章节拉开一点距离 */
+.目录项--书名 {
+  margin-bottom: 6px;
+  color: var(--fg-dim);
+}
+</style>
+
+<script>
+  // 阅读器外壳的开关逻辑（阶段 3.1）
+  // 状态：同一时刻最多一个"面"是打开的（字 / 节 / 搜 三选一）
+  const 根 = document.querySelector<HTMLElement>('[data-reader]');
+
+  if (根) {
+    const 面板们 = Array.from(根.querySelectorAll<HTMLElement>('[data-surface]'));
+    const 按钮们 = Array.from(根.querySelectorAll<HTMLElement>('[data-reader-toggle]'));
+    const 减动 = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    // 与 CSS 令牌 --dur-2 对应；减少动效时立刻收起
+    const 过渡时长 = () => (减动.matches ? 0 : 200);
+
+    let 当前: string | null = null;
+    let 收起定时器: number | undefined;
+
+    const 取面板 = (名: string) => 面板们.find((p) => p.dataset.surface === 名);
+    const 取按钮 = (名: string) => 按钮们.find((b) => b.dataset.readerToggle === 名);
+
+    /*
+      ── 页内搜索的接线（阶段 3.9）────────────────────────────────
+      「搜」现在是**底部框 + 中央浮窗**，不是什么模态面板 ✗
+      所以它**不走 `打开(名)` 那套"面板互斥"逻辑**，单独接一条路。
+
+      **懒加载**（方案要求）：搜索脚本在第一次按 `/` 或点「搜」时才下载 ——
+      不给"从不搜索"的访客增加负担。
+    */
+    let 搜索模块: Promise<{ 启动页内搜索: () => void }> | null = null;
+
+    async function 打开搜索(): Promise<void> {
+      if (!搜索模块) 搜索模块 = import('../../lib/页内搜索');
+      const m = await 搜索模块;
+      m.启动页内搜索();
+      // 用「切换」而不是「打开」：再点一次「搜」就收起（与其它圆钮一致）
+      const api = (window as unknown as { __页内搜索?: { 打开?: () => void; 切换?: () => void } })
+        .__页内搜索;
+      (api?.切换 ?? api?.打开)?.();
+    }
+
+    const 搜索条 = () => document.querySelector<HTMLElement>('[data-search-bar]');
+    const 搜索开着 = () => 搜索条()?.hidden === false;
+    const 关搜索 = () =>
+      (window as unknown as { __页内搜索?: { 关闭: () => void } }).__页内搜索?.关闭();
+
+    /*
+      ── 从「全站搜索」跳过来的接力（阶段 3.10 · B 方案的第二段）──────────
+      全站搜索的结果链接形如 `/read/xxx/?搜=云白#24-断纸承书`。
+      这里读 `?搜=`，**在目标页再跑一次页内搜索**，并跳到**锚点之后**的第一处命中。
+
+      用户选 B 时说的那句「人在阅读页面搜索就应该知道这个后果」，
+      指的就是这里：**会慢一点点** —— 到目标页还要再搜一次。
+      换来的是真正精确到"那一处"，而不是只跳到章节开头。
+    */
+    async function 处理带词跳转(): Promise<void> {
+      const 词 = (new URLSearchParams(window.location.search).get('搜') ?? '').trim();
+      if (!词) return;
+
+      if (!搜索模块) 搜索模块 = import('../../lib/页内搜索');
+      const m = await 搜索模块;
+      m.启动页内搜索();
+
+      // 章节标题的 id 由 rehype-slug 生成，HTML 里本来就有
+      let 锚点: Element | null = null;
+      if (window.location.hash.length > 1) {
+        try {
+          锚点 = document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+        } catch {
+          锚点 = null;
+        }
+      }
+
+      (
+        window as unknown as {
+          __页内搜索?: { 带入?: (w: string, s?: Element | null) => void };
+        }
+      ).__页内搜索?.带入?.(词, 锚点);
+
+      /*
+        ⚠️ **跳完立刻把页内搜索收起来** ✗（用户 2026-10-17：
+        「手机全站搜索之后跳转，仍然会打开阅读器的搜索页面，而且无法关闭」）
+        原因：`带入()` 会打开搜索条 ✓ 而且**故意留着**（方便看"第几处"）✗
+             手机上它就是一层挡在正文上的界面 ✗ 还容易被当成"关不掉" ✗
+        → 只剩"跳到那一处"这个价值 ✓ 跳完 400ms 收掉 ✓
+          （400ms 是为了让落点先滚到位 ✓ 收得太早就看不到跳转了 ✓）
+      */
+      window.setTimeout(() => {
+        (
+          window as unknown as { __页内搜索?: { 关闭?: () => void } }
+        ).__页内搜索?.关闭?.();
+      }, 400);
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => void 处理带词跳转());
+    } else {
+      void 处理带词跳转();
+    }
+
+    function 同步按钮() {
+      按钮们.forEach((b) => {
+        b.setAttribute('aria-expanded', String(b.dataset.readerToggle === 当前));
+      });
+    }
+
+    /** 锁住页面滚动（只在「搜」模态打开时用） */
+    function 锁滚动(锁: boolean) {
+      document.documentElement.style.overflow = 锁 ? 'hidden' : '';
+    }
+
+    function 全部收起(要还焦点 = true) {
+      const 上一个 = 当前;
+      面板们.forEach((p) => p.classList.remove('是开的'));
+      当前 = null;
+      同步按钮();
+      锁滚动(false);
+
+      window.clearTimeout(收起定时器);
+      收起定时器 = window.setTimeout(() => {
+        面板们.forEach((p) => {
+          if (!p.classList.contains('是开的')) p.hidden = true;
+        });
+      }, 过渡时长());
+
+      if (要还焦点 && 上一个) 取按钮(上一个)?.focus({ preventScroll: true });
+    }
+
+    /**
+     * @param 要焦点 是否把键盘焦点移进面板。
+     *   点按钮/键盘操作 → true（无障碍需要，且之后 Esc、Tab 都自然）；
+     *   **滚轮手势 → false**（鼠标手势不该移动键盘焦点，
+     *   否则面板拿到焦点后，方向键/PageDown 会变成"滚动面板"而不是滚页面）。
+     */
+    /**
+     * 定向开合 —— **键盘与滚轮共用这一套**（用户 2026-10-15 明确要求"两者一致"）。
+     *
+     * 用户口述的规则（原文）：
+     *   「按 [ 键打开目录，再按就没反应了，按 ] 键收起。再按 ] 键，打开字设置，
+     *     再按没反应，要按 [ 才收起。」
+     *
+     * 整理成状态表：
+     *   ┌──────────┬────────────┬────────────┐
+     *   │ 当前状态 │ [ / 左拨   │ ] / 右拨   │
+     *   ├──────────┼────────────┼────────────┤
+     *   │ 都没开   │ 打开目录   │ 打开设置   │
+     *   │ 目录开着 │ 没反应     │ 收起目录   │
+     *   │ 设置开着 │ 收起设置   │ 没反应     │
+     *   └──────────┴────────────┴────────────┘
+     *
+     * 心智模型：**"向左走 / 向右走"** ——
+     *   已经在目标侧 → 原地不动（不 toggle 掉自己）；
+     *   人在另一侧   → 先离开那一侧（把它收起），**不顺手**打开自己；
+     *   哪都不在     → 打开目标。
+     *
+     * ⚠️ 注意这与"对称 toggle"**不同**，别再改回去：
+     *   对称 toggle 会让"目录开着时按 [ "变成收起（应为没反应）。
+     */
+    function 定向(方向: 'left' | 'right') {
+      const 目标 = 方向 === 'left' ? 'toc' : 'type';
+      const 对方 = 方向 === 'left' ? 'type' : 'toc';
+
+      if (当前 === 目标) return; // 已经在目标侧 → 没反应
+      if (当前 === 对方) {
+        // 人在另一侧 → 只收起对方，**不打开自己**
+        全部收起(false);
+        return;
+      }
+      // 什么都没开（或开着「搜」/「说明」）→ 打开目标（打开() 自带互斥）
+      打开(目标);
+    }
+
+    function 打开(名: string, 要焦点 = true) {
+      // 已经开着 → 再点一次就是收起（按钮的 toggle 语义）
+      if (当前 === 名) {
+        全部收起();
+        return;
+      }
+
+      // 互斥：先把所有面板立刻收干净（不等过渡回调，避免两个同时可见）
+      window.clearTimeout(收起定时器);
+      面板们.forEach((p) => {
+        p.classList.remove('是开的');
+        p.hidden = true;
+      });
+
+      const 面板 = 取面板(名);
+      if (!面板) return;
+
+      当前 = 名;
+      面板.hidden = false;
+      同步按钮();
+      锁滚动(名 === 'search' || 名 === 'help');
+
+      // 先强制一次重排，再加"是开的"，否则过渡不会触发
+      void 面板.offsetWidth;
+      面板.classList.add('是开的');
+      if (要焦点) 面板.focus({ preventScroll: true });
+    }
+
+    // ① 三个圆钮
+    按钮们.forEach((b) => {
+      b.addEventListener('click', () => {
+        const 名 = b.dataset.readerToggle;
+        if (名 === 'search') {
+          // 「搜」不是面板，走页内搜索那条路
+          void 打开搜索();
+          return;
+        }
+        if (名) 打开(名);
+      });
+    });
+
+    // ② 面板里的关闭按钮（「搜」的叉号）
+    根.querySelectorAll<HTMLElement>('[data-reader-close]').forEach((b) => {
+      b.addEventListener('click', () => 全部收起());
+    });
+
+    // ③ 点击"面板之外"→ 收起（用户要求：点阅读区收起 / 点非目录区域关闭）
+    document.addEventListener('click', (e) => {
+      if (!当前) return;
+      const t = e.target as HTMLElement | null;
+      if (!t) return;
+
+      const 所在面 = t.closest<HTMLElement>('[data-surface]');
+      if (所在面) {
+        // 「搜」的遮罩本身也是一个 [data-surface]。
+        // 点在遮罩空白处（不在弹框内）应当关闭 —— 否则"点外面没反应"，
+        // 而弹框上只有叉号一条出路，很别扭。
+        if (所在面.dataset.surface === 'search' && !t.closest('.模态框')) {
+          全部收起();
+        }
+        return;
+      }
+
+      // 点在圆钮上 → 交给圆钮自己的 toggle 处理
+      if (t.closest('[data-reader-toggle]')) return;
+      全部收起();
+    });
+
+    // ④ Esc 关闭
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      // 搜索条归 3.9 管，不在「面板」体系里，先单独处理
+      if (搜索开着()) {
+        e.preventDefault();
+        关搜索();
+        return;
+      }
+      if (当前) {
+        e.preventDefault();
+        全部收起();
+      }
+    });
+
+    // ⑤ 鼠标滚轮「左右拨」（用户 2026-10-14 需求 0 与需求 3）
+    //
+    //    ⚠️ **规则（用户 2026-10-15 明确纠正过，别再改成 toggle）**：
+    //
+    //      有面板开着  → **往哪边拨都只"收起"，不切换**
+    //      什么都没开  → **右拨开「字」，左拨开「节」**
+    //
+    //    为什么是这个规则：用户需求 0 与需求 3 的描述是跨状态的 ——
+    //      需求 0：右拨呼出「字」、左拨收起「字」
+    //      需求 3：左拨呼出「节」、右拨关闭「节」
+    //    我一开始读成了 toggle（左拨 = 切到「节」），
+    //    用户纠正："「字」打开的时候左拨，只收起，再次左拨才打开「节」"。
+    //    上面这条规则让需求 0 与需求 3 的**每一句都成立**，而且不会"顺手切换"。
+    //
+    //    真机行为：倾斜滚轮一次会**连发几十个 wheel 事件**，所以必须有冷却，
+    //    否则一次拨动会把面板开了又关、关了又开。
+    const 拨动阈值 = 12; // 小于这个值当作触控板噪声
+    const 拨动冷却 = 450; // ms
+    let 上次拨动 = 0;
+
+    /**
+     * ⚠️ 方向约定（若用户反馈"左右相反"，只改这一行）：
+     *   实测环境 = Linux + Firefox/Chromium + 罗技 G502 倾斜滚轮。
+     *   约定：deltaX > 0 = 向右拨。
+     */
+    const 向右拨为正 = true;
+
+    function 是否在输入中(): boolean {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return false;
+      return (
+        el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA' ||
+        el.isContentEditable === true
+      );
+    }
+
+    document.addEventListener(
+      'wheel',
+      (e) => {
+        const 横 = e.deltaX;
+        const 纵 = e.deltaY;
+
+        // 只有"横向分量明显大于纵向"才算拨动 → 普通上下滚动**绝不误触**
+        if (Math.abs(横) < 拨动阈值) return;
+        if (Math.abs(横) <= Math.abs(纵)) return;
+
+        // 焦点在输入框里时不抢（为 3.9 的搜索框预留）
+        if (是否在输入中()) return;
+
+        // 冷却期内：吞掉事件，避免一次拨动被当成好几次
+        const 现在 = Date.now();
+        if (现在 - 上次拨动 < 拨动冷却) {
+          e.preventDefault();
+          return;
+        }
+        上次拨动 = 现在;
+
+        // 拦掉浏览器自己的横向滚动（这一页的横向滚动由 3.4 的分栏负责）
+        e.preventDefault();
+
+        const 向右 = 横 > 0 === 向右拨为正;
+        // 与键盘共用同一套规则；滚轮不移动键盘焦点
+        定向(向右 ? 'right' : 'left');
+      },
+      // 需要 preventDefault，所以不能是 passive
+      { passive: false },
+    );
+
+    // ⑥ 键盘快捷键（2026-10-15 加）
+    //
+    //    依据：**GNOME 官方《标准键盘快捷键》**（developer.gnome.org/hig/reference/keyboard.html）
+    //      · `F9`       = Side Pane「Toggles utility pane visibility」← 官方标准
+    //      · `Ctrl+?`   = Opens the keyboard shortcuts dialog ← 官方标准
+    //      · `Ctrl+G` / `Shift+Ctrl+G` = Find next / previous ← 留给 3.9 的页内搜索
+    //    另外参考：Calibre 电子书阅读器官方表里 `/` 就是搜索键之一；
+    //              GitHub 的快捷键说明用 `?`（不带 Ctrl）。
+    //
+    //    ⚠️ **为什么不照抄桌面阅读器**：Calibre 那套 `Ctrl+T`（目录）/`Ctrl+B`/`Ctrl+H`/`Ctrl+L`
+    //       在浏览器里分别是"新建标签页 / 书签 / 历史 / 地址栏"——**全被占了**。
+    //       所以网页阅读器只能用**浏览器没占用的键**：无修饰键 + `F9`。
+    //   ⚠️ 用户 2026-10-15 明确要求：**不使用 F9**。
+    //      `[` / `]` 与滚轮左右拨**共用同一套规则**（见 定向()）。
+    const 键位表: Record<string, string> = {
+      // ⚠️ `/` **不在**这张表里 —— 「搜」不是面板，见上面的「打开搜索()」
+      '?': 'help', // GitHub 惯例
+    };
+    // `[` `]` 走"方向"而不是"直接打开面板"，所以单独判
+    // 同时认 e.key 与 e.code（某些键盘布局下 [ ] 需要 AltGr，e.key 会变）
+    const 左键 = (e: KeyboardEvent) => e.key === '[' || e.code === 'BracketLeft';
+    const 右键 = (e: KeyboardEvent) => e.key === ']' || e.code === 'BracketRight';
+
+    document.addEventListener('keydown', (e) => {
+      // 焦点在输入框里时一律不抢（Esc 由上面 ④ 单独处理）
+      if (是否在输入中()) return;
+
+      // Ctrl+?（GNOME 标准的"快捷键说明"）——`?` 本身要按 Shift，所以这里看 ctrlKey
+      if (e.ctrlKey && e.key === '?') {
+        e.preventDefault();
+        打开('help');
+        return;
+      }
+
+      // 其余快捷键都要求**没有修饰键**，
+      // 这样浏览器自己的 Ctrl+… 组合（Ctrl+T 新建标签页等）**一个都不会被抢**
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+      if (左键(e)) {
+        e.preventDefault();
+        定向('left');
+        return;
+      }
+      if (右键(e)) {
+        e.preventDefault();
+        定向('right');
+        return;
+      }
+
+      // `/` 呼出**底部搜索框**（不是面板）—— 与浏览器自带的 Ctrl+F 互不干扰
+      if (e.key === '/') {
+        e.preventDefault();
+        void 打开搜索();
+        return;
+      }
+
+      const 目标 = 键位表[e.key];
+      if (!目标) return;
+
+      e.preventDefault();
+      打开(目标);
+    });
+
+    /*
+      ── 目录（阶段 3.7）──────────────────────────────────────────
+      从正文的 `<h1>` 生成章节列表（本书 45 个 = 书名 + 44 章）。
+      · 点击 → 跳到该章
+      · 滚动 → 自动高亮当前章
+      ⚠️ **四种阅读形态的"阅读起点"不一样**，所以高亮不能写死 `rect.top`：
+         ① 横排·纵向 → 起点在**视口顶部**
+         ② 横排·横向 → 起点在**视口左侧**
+         ③ 竖排·纵向 → 起点在**视口顶部**
+         ④ 竖排·横向 → 起点在**视口右侧**（竖排从右往左读！）
+    */
+    const 目录列表 = document.querySelector<HTMLElement>('[data-toc-list]');
+    const 正文区 = document.querySelector<HTMLElement>('.正文区');
+
+    if (目录列表 && 正文区) {
+      const 标题们 = Array.from(正文区.querySelectorAll<HTMLElement>('.正文 h1'));
+      const 项们: HTMLButtonElement[] = [];
+      let 当前项: HTMLButtonElement | null = null;
+
+      for (const h of 标题们) {
+        const 文字 = (h.textContent ?? '').trim();
+        if (!文字) continue; // 空标题（本书末尾有一个）不入目录
+        if (!h.id) h.id = '章节-' + 项们.length;
+        const 项 = document.createElement('button');
+        项.type = 'button';
+        项.className = '目录项' + (项们.length === 0 ? ' 目录项--书名' : '');
+        项.textContent = 文字;
+        项.dataset.目标 = h.id;
+        目录列表.appendChild(项);
+        项们.push(项);
+      }
+
+      /** 阅读起点那一侧要留的空白 */
+      function 起点留白(): number {
+        return Math.round(Math.min(正文区.clientHeight, 正文区.clientWidth) * 0.25);
+      }
+
+      /**
+       * 这个标题"已经过去多少像素"。
+       * 正数 = 已经越过阅读起点（读过了）；负数 = 还没读到。
+       */
+      function 已过(元素: HTMLElement): number {
+        const 区盒 = 正文区.getBoundingClientRect();
+        const 盒 = 元素.getBoundingClientRect();
+        const 竖排 = document.documentElement.getAttribute('data-writing') === 'vertical-rl';
+        const 横向滚动 = document.documentElement.getAttribute('data-scroll') === 'horizontal';
+        const 留白 = 起点留白();
+
+        /*
+          ⚠️⚠️ **必须先确认"谁在滚"** —— 这是这个判据唯一的坑，我在这里错过一次：
+            ① 横排·纵向 时**滚的是窗口**（容器没设 overflow），
+               于是容器与标题一起移动、两者差值恒定 → 用容器当参照的话 `已过` 永远不变 ✗
+            其余三种形态滚的是**容器**，参照才是容器的边。
+        */
+        if (!竖排 && !横向滚动) return 留白 - 盒.top; // ① 参照 = **视口顶部**
+        if (!竖排) return 区盒.left + 留白 - 盒.left; // ② 参照 = 容器左边
+        if (!横向滚动) return 区盒.top + 留白 - 盒.top; // ③ 参照 = 容器顶边
+        return 盒.left - (区盒.right - 留白); // ④ 参照 = 容器右边（竖排起点在右）
+      }
+
+      /** 当前章 = 「已过」里**最小的非负数**；全都还没到就取第一章 */
+      function 更新高亮() {
+        let 目标: HTMLButtonElement | null = null;
+        let 最小过 = Number.POSITIVE_INFINITY;
+        for (const 项 of 项们) {
+          const h = document.getElementById(项.dataset.目标 ?? '');
+          if (!h) continue;
+          const d = 已过(h);
+          if (d >= 0 && d < 最小过) {
+            最小过 = d;
+            目标 = 项;
+          }
+        }
+        if (!目标) 目标 = 项们[0] ?? null;
+        if (目标 === 当前项) return;
+        当前项?.removeAttribute('aria-current');
+        目标?.setAttribute('aria-current', 'true');
+        /*
+          ⚠️ 这一行**必须要有**：少了它，旧的高亮永远不会被清掉
+          ——每次重算都多一个 `aria-current`，而"第一个高亮项"永远是第一章 ✗
+          （我漏写过一次，症状是"高亮纹丝不动、却越积越多"。）
+        */
+        当前项 = 目标;
+      }
+
+      目录列表.addEventListener('click', (e) => {
+        const t = e.target;
+        if (!(t instanceof Element)) return;
+        const 项 = t.closest<HTMLElement>('.目录项');
+        const 目标 = 项?.dataset.目标;
+        if (!目标) return;
+        // 不用 behavior:'smooth' —— 平滑滚动依赖浏览器产出帧，不稳；跳转要可靠。
+        document.getElementById(目标)?.scrollIntoView({ block: 'start', inline: 'start' });
+        更新高亮();
+      });
+
+      /*
+        ⚠️ 监听**两处**：① 横排·纵向 时滚的是**页面**（容器没设 overflow，不滚），
+        其余三种形态滚的是**容器**。只挂容器的话，① 下高亮永远不动（踩过）。
+      */
+      /*
+        ── 章节名胶囊（阶段 3.8）──────────────────────────────────
+        用户 2026-10-15 决定：**不做自定义滑块**，直接用浏览器自带滚动条拖动；
+        拖动时在底部正中浮出一个胶囊，显示"当前跨过**屏幕中央**的一级标题"，
+        **宽度随标题文本长度变化**。
+      */
+      const 胶囊 = document.querySelector<HTMLElement>('[data-chapter-pill]');
+      let 胶囊计时 = 0;
+
+      /** 屏幕中央线在哪根轴上 */
+      function 中央轴(): 'x' | 'y' {
+        const 竖排 = document.documentElement.getAttribute('data-writing') === 'vertical-rl';
+        const 横向滚动 = document.documentElement.getAttribute('data-scroll') === 'horizontal';
+        return 横向滚动 || 竖排 ? 'x' : 'y'; // ②④ 横轴；①③ 纵轴
+      }
+
+      /** 已经越过屏幕中央的**最后一个**标题（= 屏幕中央所在的那一章） */
+      function 中央那章(): HTMLElement | null {
+        const 轴 = 中央轴();
+        const 值 = 轴 === 'x' ? window.innerWidth / 2 : window.innerHeight / 2;
+        const 竖排 = document.documentElement.getAttribute('data-writing') === 'vertical-rl';
+        const 横向滚动 = document.documentElement.getAttribute('data-scroll') === 'horizontal';
+        let 结果: HTMLElement | null = null;
+        for (const h of 标题们) {
+          const 盒 = h.getBoundingClientRect();
+          let 已越过: boolean;
+          if (!竖排 && !横向滚动) 已越过 = 盒.top <= 值; // ①
+          else if (!竖排) 已越过 = 盒.left <= 值; // ②
+          else if (!横向滚动) 已越过 = 盒.top <= 值; // ③
+          else 已越过 = 盒.right >= 值; // ④ 竖排从右往左，所以在中央**右侧**才算越过
+          if (已越过) 结果 = h;
+          else break; // 标题在文档顺序上有序，后面的不用看
+        }
+        return 结果 ?? 标题们[0] ?? null;
+      }
+
+      /** 立刻收起胶囊（不做淡出等待） */
+      function 收起胶囊() {
+        if (!胶囊) return;
+        window.clearTimeout(胶囊计时);
+        胶囊.removeAttribute('data-显示');
+        胶囊.hidden = true;
+      }
+
+      function 显示胶囊() {
+        if (!胶囊) return;
+        const 文 = (中央那章()?.textContent ?? '').trim();
+        /*
+          用户 2026-10-17 第 4 条：「**两个都要显示**，用很小的字即可」
+          · 翻页模式：显示「页码 / 总页 · 百分比」✓
+            （翻页没有滚动 ✗ `中央那章()` 算不出东西 ✗，只能靠页号 ✓）
+          · 连续滚动：仍显示章名 ✓
+        */
+        if (是翻页()) {
+          const 总 = Math.max(1, 总页());
+          胶囊.textContent = `${页号 + 1} / ${总} 页 · ${Math.round(读进度() * 100)}%`;
+        } else if (文) {
+          胶囊.textContent = 文;
+        }
+        胶囊.hidden = false;
+        胶囊.setAttribute('data-显示', '1');
+        window.clearTimeout(胶囊计时);
+        胶囊计时 = window.setTimeout(() => {
+          胶囊.removeAttribute('data-显示');
+          // 等淡出结束再 hidden，避免动效被截断
+          胶囊计时 = window.setTimeout(() => {
+            胶囊.hidden = true;
+          }, 220);
+        }, 900);
+      }
+
+      /*
+        ── 只在「拖浏览器滚动条」时显示胶囊，**滚轮滚动时不显示** ────────────
+        用户 2026-10-15 追加：「希望鼠标滚轮滑动的时候不显示任何胶囊，
+        一定要我鼠标拖拽进度条的时候才显示。」
+
+        判据（很干净）：**拖滚动条只产生 `scroll`，不产生 `wheel`**；
+        而滚轮 / 触控板一定会先有 `wheel`。
+        → 只要记住"这一轮滚动是不是由 wheel 引起的"就够了。
+
+        ⚠️ 两个地方都要清标记，缺一不可：
+          ① 滚轮静默 ~700ms 后清（兜住"滚一下之后浏览器还在做平滑滚动"的尾巴）
+          ② **位置不再变化时立刻清**（见下面的轮询）—— 这条最可靠
+        */
+      let 本轮由滚轮 = false;
+      let 滚轮静默计时 = 0;
+      window.addEventListener(
+        'wheel',
+        () => {
+          本轮由滚轮 = true;
+          window.clearTimeout(滚轮静默计时);
+          滚轮静默计时 = window.setTimeout(() => {
+            本轮由滚轮 = false;
+          }, 700);
+        },
+        { passive: true, capture: true },
+      );
+
+      /*
+        ── 移动端底部进度条（M3，2026-10-16）──────────────────────
+        用户第 3 条：「进度条**平时变得很细**但**同时也显示出进度**，能**直接点拖**」。
+        只处理移动端：移动端固定「横排 + 纵向」，滚的是**页面** ✓
+        （桌面用浏览器自带滚动条 + 章节胶囊，这个条**根本不显示** ✓）
+      */
+      const 进度条 = document.querySelector<HTMLElement>('[data-progress-bar]');
+      const 进度轨道 = document.querySelector<HTMLElement>('[data-progress-track]');
+      const 进度已读 = document.querySelector<HTMLElement>('[data-progress-fill]');
+      /*
+        「手指正按在进度条上」——它决定移动端要不要弹章节胶囊 ✓
+        ⚠️ 必须放在**外层作用域**：下面的 `该显胶囊()` 要用它 ✗（原来它在 if 里，取不到）
+      */
+      let 进度条按着 = false;
+
+      /**
+       * 读到哪儿了（0~1）。
+       * ⚠️ 两套坐标（2026-10-17）：
+       *   · **连续滚动**：位置 = `scrollY / 总高` ✓
+       *   · **翻页**：位置 = `页号 / 总页` ✓ —— 页面已经锁死不滚 ✗ 用 scrollY 会恒为 0 ✗
+       *     （用户实测："即使是翻页，进度条也会让页面上下滑动一点" ✗ 就是这里 ✗）
+       */
+      /**
+        竖排（`vertical-rl`）滚动的是 `.正文区` 自己，而且方向常常是反的
+        （scrollLeft 从 0 往负值走）。所以**不猜符号** ✗
+        直接量出这个滚动容器的两个端点，用「当前值在两端之间的比例」来算 ✓
+      */
+      let 横端点缓存: { 止: number; 幅宽: number } | null = null;
+
+      function 横端点(): { 止: number; 幅宽: number } {
+        const 幅宽 = 正文区.scrollWidth;
+        if (横端点缓存 && 横端点缓存.幅宽 === 幅宽) return 横端点缓存;
+        const 区 = 正文区;
+        const 原 = 区.scrollLeft;
+        区.scrollLeft = 0;
+        const 正 = (() => { 区.scrollLeft = 1e7; return 区.scrollLeft; })();
+        const 负 = (() => { 区.scrollLeft = -1e7; return 区.scrollLeft; })();
+        区.scrollLeft = 原;
+        // 起点是 0 ✓ 终点取离 0 更远的那个端点 ✓（竖排时通常是负值）
+        const 止 = Math.abs(正) >= Math.abs(负) ? 正 : 负;
+        横端点缓存 = { 止, 幅宽 };
+        return 横端点缓存;
+      }
+
+      /** 竖排 */
+      function 是竖排(): boolean {
+        return document.documentElement.getAttribute('data-writing') === 'vertical-rl';
+      }
+
+      function 是横向滚动(): boolean {
+        if (是翻页()) return false;
+        return 正文区.scrollWidth - 正文区.clientWidth > 4;
+      }
+
+      function 读进度(): number {
+        if (是翻页()) {
+          const 总 = Math.max(1, 总页());
+          /*
+            ⚠️ 布局还没就绪时总页=1，此时 页号/1 会被算成 1.0 ✗
+            1.0 存进去以后，一切换排版就会被换算成最后一页 ✗（用户报：切一下就跳到末页）
+            这种时候沿用上次进度，不要制造假值
+          */
+          if (总 <= 1) return 上次进度;
+          return Math.min(1, Math.max(0, 页号 / (总 - 1)));
+        }
+        /*
+          三种滚动容器，按优先级判断（2026-10-22 晚：竖排不互通就是这里漏了）
+          ① 窗口纵向 —— 横排·连续滚动
+          ② `.正文区` 纵向 —— 竖排·连续滚动（overflow: hidden auto）
+          ③ `.正文区` 横向 —— 横排/竖排·横向滚动（竖排时方向为负）
+        */
+        const 窗总 = document.documentElement.scrollHeight - window.innerHeight;
+        if (窗总 > 4) return Math.min(1, Math.max(0, window.scrollY / 窗总));
+      
+        const 竖总 = 正文区.scrollHeight - 正文区.clientHeight;
+        if (竖总 > 4) return Math.min(1, Math.max(0, 正文区.scrollTop / 竖总));
+      
+        if (是横向滚动()) {
+          const { 止 } = 横端点();
+          if (!止) return 0;
+          return Math.min(1, Math.max(0, 正文区.scrollLeft / 止));
+        }
+        return 0;
+      }
+
+      /**
+       * 连续滚动：按比例滚到「当前真正在滚的那个容器」。
+       *
+       * ⚠️ 这里必须分三路（2026-10-24 从 `设进度()` 里抽出来，进度条拖动也用它）：
+       *   ① 窗口纵向 —— 横排·连续滚动
+       *   ② `.正文区` 纵向 —— 竖排·连续滚动（body 锁死 overflow:hidden）
+       *   ③ `.正文区` 横向 —— 横排/竖排·横向滚动（竖排时 scrollLeft 是负值）
+       *
+       * 旧版的「进度条拖动」自己另写了一句 `window.scrollTo` ✗ →
+       * ②③ 两种排版下窗口根本不动 → 拖了等于没拖 ✗
+       * （用户 2026-10-24 报「只有翻页模式才能拖」，就是这个）
+       */
+      function 滚到比例(比: number): void {
+        const 窗总 = document.documentElement.scrollHeight - window.innerHeight;
+        if (窗总 > 4) { window.scrollTo(0, Math.round(窗总 * 比)); return; }
+
+        const 竖总 = 正文区.scrollHeight - 正文区.clientHeight;
+        if (竖总 > 4) { 正文区.scrollTop = Math.round(竖总 * 比); return; }
+
+        if (是横向滚动()) {
+          const { 止 } = 横端点();
+          if (止) 正文区.scrollLeft = Math.round(止 * 比);
+        }
+      }
+
+      /** 按比例把阅读位置设过去（三种排版共用） */
+      function 设进度(比例: number): void {
+        const 比 = Math.min(1, Math.max(0, 比例));
+        if (是翻页()) {
+          排页面();
+          const 总 = Math.max(1, 总页());
+          页号 = Math.min(总 - 1, Math.max(0, Math.round(比 * (总 - 1))));
+          应用位移();
+          return;
+        }
+        滚到比例(比);
+      }
+
+      function 画进度(): void {
+        if (!进度已读) return;
+        进度已读.style.width = (读进度() * 100).toFixed(3) + '%';
+      }
+
+      /*
+        ── 阅读位置记忆（2026-10-22 阶段 A）────────────────────────
+        为什么存"进度比例"而不是"第几页"：
+          改字号 / 行高 / 栏数都会改变总页数 ✗ 页码就失去意义了
+          比例是稳的 ✓ 换排版后按比例换算回页码 ✓
+        每本书一个键 ✓ 本地导入的书会有自己的 id（阶段 E 再接）
+        读到 0.99 以上当作读完了 ✓ 下次从头开始 ✗ 否则一打开就停在末页
+      */
+      function 位置键(): string | null {
+        /*
+          本地导入的书（阶段 E，2026-10-22）
+          它们的网址都是 /read/local/?id=xxx ✗ 路径部分完全相同 ✗
+          → 必须把 id 拼进键里，否则所有本地书共用一个阅读位置 ✓
+        */
+        const 参 = new URLSearchParams(location.search).get('id');
+        if (参) return 'awuwa.pos.local.' + 参;
+
+        const m = location.pathname.match(/\/read\/([^/]+)\/?$/);
+        if (!m) return null;
+        try {
+          return 'awuwa.pos.' + decodeURIComponent(m[1]);
+        } catch {
+          return null;
+        }
+      }
+
+      /*
+        ⚠️ 门禁（2026-10-22 实测踩到）
+        初始化过程中 `应用位移()` 会被调用一次，那时页号还是 0，
+        如果正好触发上报，就会把"进度 0"写进存储 —— 把上次的位置覆盖掉。
+        实测现象：存了 0.5，刷新后变 0，于是恢复到开头。
+        → 恢复完成之前一律不写；恢复后 300ms 内的抖动也不写 ✗
+      */
+      let 位置就绪时刻 = 0;
+      /*
+        上一次的有效进度（0~1）。
+        为什么要单独留一份：切排版时 `data-page` 已经先改了，
+        这时再调 `读进度()` 走的就是新模式的分支，拿到的永远是 0。
+        → 必须在切之前就记住 ✗
+      */
+      let 上次进度 = 0;
+      /* 换方向前那一刻的进度（换方向会整页重载，靠它把位置带过去）*/
+      let 换方向进度 = -1;
+      /* 换方向前那一刻的进度（专用变量）*/
+      /** 用户是否已经在本次打开后动过（动过就不再自动校正位置 ✗ 免得把人拽回去） */
+      let 用户动过 = false;
+      /**
+       * 竖排/横排、纵向/横向 这些单选切换时，改动**发生前**抓住的进度。
+       * 因为属性一改，滚动偏移就归零了，改完再读只能读到 0 ✗
+       */
+      let 切换前进度 = 0;
+      /*
+        ⚠️ 切换排版期间可能被 MutationObserver 触发多次，
+           第二次进来时页号已被重置成 0，再读进度就把记住的值冲掉了。
+           用这个锁把"切换中"的这段窗口保护起来 ✗
+      */
+      let 切换中 = false;
+
+      /** 兜底：直接从存储读进度（切换排版时内存值可能被冲掉） */
+      function 读存进度(): number {
+        const 键 = 位置键();
+        if (!键) return 0;
+        try {
+          const 存 = JSON.parse(localStorage.getItem(键) || 'null') as { 进度?: number } | null;
+          if (存 && typeof 存.进度 === 'number' && 存.进度 > 0) {
+            /* 1.0 是「读完了」的历史遗留值（早期版本可能写进去）→ 从头开始 */
+            return 存.进度 >= 0.99 ? 0 : Math.min(0.99, 存.进度);
+          }
+        } catch {
+          /* 读不到就是 0 ✓ */
+        }
+        return 0;
+      }
+
+      function 存位置(): void {
+        if (!位置就绪时刻) return;
+        if (Date.now() - 位置就绪时刻 < 300) return;
+        const 键 = 位置键();
+        if (!键) return;
+        try {
+          const 进度 = 读进度();
+          localStorage.setItem(键, JSON.stringify({ 进度: 进度 >= 0.99 ? 0 : 进度, 时间: Date.now() }));
+        } catch {
+          /* 存不进去就算了 ✓ 不影响阅读 */
+        }
+      }
+
+      let 存位置定时器 = 0;
+      /*
+        捕获阶段监听：必须在 app 自己的 change 处理之前跑 ✗
+        只关心"文字方向 / 滑动方向"这两组；阅读方式（data-page）走 应用阅读方式 ✓
+      */
+      document.addEventListener(
+        'change',
+        (e) => {
+          const el = e.target as HTMLElement | null;
+          if (!el || !el.getAttribute) return;
+          const 属 = el.getAttribute('data-attr');
+          if (属 !== 'data-writing' && 属 !== 'data-scroll') return;
+          切换前进度 = 上次进度 > 0 ? 上次进度 : 读存进度();
+        },
+        true,
+      );
+
+      /*
+        ── 触屏探针与「模式 B」（阶段 D，2026-10-22）────────────────
+        平板跑桌面版（两栏宽版面），但屏幕是触的。
+        · 探针不记忆：每次打开重新探测
+        · 探到触屏：控件默认全隐藏，上下滑动唤出 1.5 秒，翻页立刻收起
+        · 三种排版都生效
+      */
+      function 有触屏(): boolean {
+        return document.documentElement.hasAttribute('data-touch');
+      }
+
+      let 控件计时 = 0;
+      function 收起控件(): void {
+        /*
+          ⚠️ 正按着进度条时不收（2026-10-22 用户要求，参照手机）
+          拖进度条时控件突然消失会很别扭 ✗ 松手后再重新计 1.5 秒 ✓
+        */
+        if (进度条按着) {
+          控件计时 = window.setTimeout(收起控件, 1500);
+          return;
+        }
+        document.documentElement.setAttribute('data-chrome', 'off');
+      }
+
+      function 设控件(开: boolean): void {
+        const 根 = document.documentElement;
+        if (!根.hasAttribute('data-touch')) return;
+        根.setAttribute('data-chrome', 开 ? 'on' : 'off');
+        window.clearTimeout(控件计时);
+        if (开) 控件计时 = window.setTimeout(收起控件, 1500);
+      }
+
+      function 开触屏模式(): void {
+        const 根 = document.documentElement;
+        if (根.hasAttribute('data-touch')) return;
+        if (根.getAttribute('data-device') !== 'desktop') return;
+        根.setAttribute('data-touch', '1');
+        根.setAttribute('data-chrome', 'off');
+      }
+
+      window.addEventListener(
+        'pointerdown',
+        (e) => {
+          if ((e as PointerEvent).pointerType === 'touch') 开触屏模式();
+        },
+        { passive: true, capture: true },
+      );
+      window.addEventListener('touchstart', 开触屏模式, { passive: true, capture: true });
+
+      /* 用户一动手就标记，之后的自动校正全部放弃 ✓ */
+      ['pointerdown', 'wheel', 'keydown', 'touchstart'].forEach((名) => {
+        window.addEventListener(名, () => { 用户动过 = true; }, { passive: true });
+      });
+
+      function 延迟存位置(): void {
+        window.clearTimeout(存位置定时器);
+        存位置定时器 = window.setTimeout(存位置, 400);
+      }
+
+      /**
+       * 恢复到上次位置。
+       * 调用前 `<html data-restoring>` 已把正文藏住，
+       * 所以用户不会先看到开头再跳。
+       */
+      function 恢复位置(): void {
+        const 键 = 位置键();
+        let 进度 = 0;
+        if (键) {
+          try {
+            const 存 = JSON.parse(localStorage.getItem(键) || 'null') as { 进度?: number } | null;
+            if (存 && typeof 存.进度 === 'number' && 存.进度 > 0) 进度 = 存.进度;
+          } catch {
+            /* 坏数据当没存 ✓ */
+          }
+        }
+
+        if (进度 > 0) 设进度(进度);
+        上次进度 = 进度;
+        位置就绪时刻 = Date.now();
+        document.documentElement.removeAttribute('data-restoring');
+        /*
+          ⚠️ 字体就位后再校正一次（2026-10-22）
+            首次加载时字体还没下载完，量到的总宽偏大 ✗
+            实测：存档 0.5，落点却偏到 0.53。
+            这里等 fonts.ready 再用同一个百分比重设一次；
+            如果用户已经自己翻动过了，就不校正 ✗（否则会把读者拽回去）
+        */
+        if (进度 > 0 && document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(() => {
+            if (用户动过) return;
+            设进度(进度);
+          }).catch(() => {});
+        }
+      }
+
+      /*
+        ── 进度条拖动（2026-10-24 重做）──────────────────────────────
+        用户报的两个问题：
+          ① 平板上**只有翻页模式能拖**（连续滚动的三种排版都拖不动）
+          ② 拖动**特别卡顿**
+
+        ① 的根因：旧 `跳进度()` 只会 `window.scrollTo` ✗ ——
+           而本阅读器有**三种滚动容器**（窗口 / `.正文区` 纵向 / `.正文区` 横向），
+           后两种下窗口压根不滚 → 拖了等于没拖 ✗（见上面 `滚到比例()`）
+
+        ② 的根因（翻页模式）：
+           · `pointermove` 每一发都同步跳一页（60~120Hz）✗
+           · `.正文` 上有 `transition: transform 160ms` ✗ → 页面一直"追"指针，
+             越追越远，手感就是又卡又黏
+           · 每一发都要重算页数（`总页()` 被 `跳到页()` 和 `画进度()` 各调一次）
+             → 强制重排 ✗
+
+        做法：
+          · 指针捕获 + **一帧只处理一次移动**（rAF 合并；松手补最后一帧）
+          · 拖动期间关掉 `.正文` 的过渡（松手原样恢复）
+          · 拖动期间**页数只在按下时量一次**（这期间布局不会变，见 `总页()`）
+          · 连续滚动统一走 `滚到比例()` ✓
+      */
+      let 拖动中 = false;
+      /** 拖动期间沿用的页数（只在 pointerdown 时算一次）*/
+      let 拖动总页 = 0;
+      /** 还没执行的那一帧（rAF）与最后落点 */
+      let 拖动帧 = 0;
+      let 待拖X = 0;
+      /** 拖动前 `.正文` 的内联过渡值（松手要原样还回去）*/
+      let 拖动前过渡 = '';
+
+      /** 进度条上的某个横坐标 → 0~1 */
+      function 进度比(x: number): number {
+        if (!进度轨道) return 0;
+        const 盒 = 进度轨道.getBoundingClientRect();
+        if (盒.width <= 0) return 0;
+        return Math.min(1, Math.max(0, (x - 盒.left) / 盒.width));
+      }
+
+      /** 点 / 拖进度条 → 跳到那个位置（两种阅读方式、三种滚动容器共用）*/
+      function 跳到比例(比: number): void {
+        if (是翻页()) {
+          const 总 = Math.max(1, 拖动中 && 拖动总页 > 0 ? 拖动总页 : 总页());
+          跳到页(总 <= 1 ? 0 : Math.round(比 * (总 - 1)));
+          return;
+        }
+        滚到比例(比);
+      }
+
+      if (进度轨道) {
+        const 触摸区 = 进度轨道;
+
+        触摸区.addEventListener('pointerdown', (e) => {
+          设控件(true);
+          进度条按着 = true;
+          触摸区.setAttribute('data-按着', '1');
+          // ⚠️ 指针捕获要 try：合成事件/失效指针会抛 NotFoundError，
+          //    一抛就把后面的跳转整段带没了 ✗（灯箱踩过同一个坑）
+          try {
+            触摸区.setPointerCapture?.(e.pointerId);
+          } catch {
+            /* 忽略 */
+          }
+          拖动中 = true;
+          拖动总页 = 0;
+          拖动前过渡 = '';
+          const 文 = 正文元素();
+          if (是翻页() && 文) {
+            拖动前过渡 = 文.style.transition;
+            文.style.transition = 'none';
+            拖动总页 = 总页();
+          }
+          window.cancelAnimationFrame(拖动帧);
+          拖动帧 = 0;
+          待拖X = e.clientX;
+          // 点下去就到位（不排队：点按、掉帧环境都要可靠）
+          跳到比例(进度比(e.clientX));
+        });
+
+        触摸区.addEventListener('pointermove', (e) => {
+          if (!进度条按着) return;
+          待拖X = e.clientX;
+          if (拖动帧) return; // 这一帧已经排上队了
+          拖动帧 = window.requestAnimationFrame(() => {
+            拖动帧 = 0;
+            跳到比例(进度比(待拖X));
+          });
+        });
+
+        const 松开进度 = (e: PointerEvent) => {
+          if (!进度条按着 && !拖动中) return;
+          设控件(true); // 松手：重新计 1.5 秒
+          进度条按着 = false;
+          触摸区.removeAttribute('data-按着');
+          /* 松手往往落在两帧之间：把还没执行的那一帧补上 */
+          window.cancelAnimationFrame(拖动帧);
+          拖动帧 = 0;
+          if (e.type === 'pointerup') 待拖X = e.clientX;
+          跳到比例(进度比(待拖X));
+          /* 翻页：按真实布局收一次尾（此时缓存还在，不会再强制重排）*/
+          if (是翻页()) {
+            应用位移();
+            显示胶囊();
+          }
+          拖动中 = false;
+          拖动总页 = 0;
+          const 文 = 正文元素();
+          if (是翻页() && 文) 文.style.transition = 拖动前过渡;
+          拖动前过渡 = '';
+          上次进度 = 读进度();
+          延迟存位置();
+          try {
+            触摸区.releasePointerCapture?.(e.pointerId);
+          } catch {
+            /* 忽略 */
+          }
+        };
+        触摸区.addEventListener('pointerup', 松开进度);
+        触摸区.addEventListener('pointercancel', 松开进度);
+        /* 指针捕获被系统收回（来电、手势冲突）时也要收尾，否则拖动状态会卡住 ✗ */
+        触摸区.addEventListener('lostpointercapture', 松开进度);
+      }
+
+      /*
+        ── 上/下一章按钮（M5，2026-10-17）────────────────────────
+        "章" = 一级标题（H1）—— 与目录、章节胶囊**同一套** ✓
+        做法上直接**复用目录项的点击**：目录那边已经有完整的
+        "跳过去 + 更新高亮" 逻辑，不必再写一遍 ✓
+      */
+      const 上章钮 = document.querySelector<HTMLButtonElement>('[data-chapter-prev]');
+      const 下章钮 = document.querySelector<HTMLButtonElement>('[data-chapter-next]');
+
+      /**
+       * 上/下一章 —— **只看一级标题的位置**，不经过"当前是第几章"这个中间量。
+       *
+       * ⚠️⚠️ 为什么第三次重写（2026-10-17 用户第二次报障：
+       *     「我在第0章时按下一章还是会回退到章节开头」）：
+       *   前两版都是「算出当前第几章 → 再 ±1」。这条路**有本质缺陷** ✗：
+       *   只要"当前第几章"错一格、或者算成 `-1`（还没越过第一个标题时就会），
+       *   `+1` 就会落到 **自己这一章的开头**，表现为"按下一章却回退" ✗
+       *
+       *   现在彻底绕开它，**直接按位置找目标** ✓：
+       *     · **下一章** = 第一个"还在阅读线**下方**"的一级标题
+       *       → 它一定在当前阅读位置之后 → **物理上不可能后退** ✓✓
+       *     · **上一章** = 阅读线**上方**的标题里取**倒数第二个**
+       *       （倒数第一个是本章自己的开头，跳过它才是"上一章"）✓
+       */
+      function 跳章(方向: number): void {
+        const 各处 = 项们
+          .map((项) => document.getElementById(项.dataset.目标 ?? ''))
+          .filter((x): x is HTMLElement => !!x);
+        if (各处.length === 0) return;
+
+        let 目标: HTMLElement | undefined;
+        if (方向 > 0) {
+          // 线下方（已过 < 0）→ 前进
+          目标 = 各处.find((h) => 已过(h) < -2);
+        } else {
+          const 上方 = 各处.filter((h) => 已过(h) > 2);
+          目标 = 上方.length >= 2 ? 上方[上方.length - 2] : 上方[0];
+        }
+        if (!目标) return;
+        // 与目录项点击走同一条跳转（不用 smooth：无头环境不产帧、且要可靠 ✓）
+        目标.scrollIntoView({ block: 'start', inline: 'start' });
+        更新高亮();
+      }
+
+      /** 到头了就置灰（用户要求"边界状态正确"）*/
+      /** 到边界就置灰 —— 判据与 `跳章()` **完全同一套**（都看位置）✓ */
+      function 同步章节钮(): void {
+        const 各处 = 项们
+          .map((项) => document.getElementById(项.dataset.目标 ?? ''))
+          .filter((x): x is HTMLElement => !!x);
+        const 上方数 = 各处.filter((h) => 已过(h) > 2).length;
+        const 有下方 = 各处.some((h) => 已过(h) < -2);
+        if (上章钮) 上章钮.disabled = 上方数 < 2;
+        if (下章钮) 下章钮.disabled = !有下方;
+      }
+
+      上章钮?.addEventListener('click', () => 跳章(-1));
+      下章钮?.addEventListener('click', () => 跳章(1));
+
+      /** 滚动时统一处理：高亮 + 胶囊（滚轮引起的不显示胶囊） */
+      /**
+       * 现在该不该弹章节胶囊？两种设备**规则不同**（用户 2026-10-16 要求"如电脑那样关闭"）：
+       *   · **桌面**：只有"拖浏览器滚动条"才弹；**滚轮不弹**（2026-10-15 定的）
+       *   · **手机**：只有"按住/拖动进度条"才弹。
+       *     ⚠️ 为什么不能沿用桌面那套：手机**触摸滑动不产生 `wheel` 事件** ✗，
+       *        所以"是不是滚轮引起的"这个判据在手机上恒为 false →
+       *        上下滑动也会弹胶囊 ✗（用户实测报的就是这个）
+       */
+      function 该显胶囊(): boolean {
+        /*
+          ⚠️⚠️ 设备属性在 **`<html>`** 上，不在 `[data-reader]` 上 ✗
+          我第一版写成 `根.getAttribute('data-device')` ——
+          而本文件里的 `根` 指的是 `[data-reader]`（阅读器外壳）✗
+          → 永远拿到 null → 恒走桌面分支 → 手机上滑动照样弹胶囊 ✗
+          （同一个文件里别处判方向用的是 `document.documentElement` ✓，这里手滑了）
+        */
+        const 设备 = document.documentElement.getAttribute('data-device');
+        if (设备 === 'mobile') return 进度条按着;
+        return !本轮由滚轮;
+      }
+
+      function 滚动时() {
+        更新高亮();
+        画进度();
+        if (位置就绪时刻 && !切换中) 上次进度 = 读进度();
+        延迟存位置();
+        同步章节钮();
+        /*
+          ⚠️ 只在"该显"时**持续刷新**；**不主动收起** ——
+             松手后让 `显示胶囊()` 自己那个 900ms 计时器把它淡出 ✓
+             （手机上下滑动时两个分支都不走 → 已隐藏的就保持隐藏 ✓）
+          唯一的例外是**滚轮**：桌面定过"滚轮一动就立刻收掉" ✓
+        */
+        if (该显胶囊()) 显示胶囊();
+        else if (本轮由滚轮) 收起胶囊();
+      }
+
+      正文区.addEventListener('scroll', 滚动时, { passive: true });
+
+      /*
+        ── 翻页模式（M7 重写，2026-10-17 用户指正后）──────────────────
+        ❌ 旧做法用**横向滚动**（scrollLeft）翻页 ✗ —— 用户实测：能停在半栏 ✗、
+           左右滑还能看到别的栏 ✗、点击又和其它操作冲突 ✗
+        ✅ 新做法：**容器不可滚**，内容靠 `translateX` **整页位移** ✓
+           ・手机/平板：**1 栏/页**，点左右半屏 或 左右滑 **整页翻** ✓
+           ・电脑：**2 栏/页**（宽度随窗口、不可调 ✓），只用
+             **滚轮 / Page Up / Page Down / ← →** —— **不做点击翻页** ✗
+             点屏幕留给选中文字、开灯箱、点链接 ✓
+           ・翻页永远整页，**不存在半栏** ✓（位移量是页宽的整数倍 ✓）
+      */
+      const 是翻页 = (): boolean => document.documentElement.getAttribute('data-page') === 'paged';
+      const 是触摸端 = (): boolean => document.documentElement.getAttribute('data-device') === 'mobile';
+
+      let 页号 = 0;
+      /** 一页的位移步长（px）*/
+      let 页步 = 0;
+
+      /** 裁切用的「页面夹」—— 换算页号时的坐标原点 ✓ */
+      const 夹子元素 = (): HTMLElement | null => 正文区.querySelector<HTMLElement>('.页面夹');
+
+      /**
+       * ★核心换算★ 文档里某个元素 → 它在第几页
+       *
+       * 原理：翻页模式下 `.正文` 被整体 `translateX(-页号 × 页步)` ✓
+       *   · 元素**当前**的左边界 = 它在栏流里的位置 − 页号×页步 ✓
+       *   · 所以它在**栏流里**的位置 = 当前左边界 + 页号×页步 ✓
+       *   · 再除以页步 = 它是第几页 ✓
+       */
+      function 元素在第几页(el: HTMLElement): number {
+        const 夹 = 夹子元素();
+        if (!夹 || 页步 <= 0) return 0;
+        /* 竖排看纵向、横排看横向（位移方向不同）*/
+        const 盒 = el.getBoundingClientRect();
+        const 夹盒 = 夹.getBoundingClientRect();
+        const 相对 = 是竖排()
+          ? 盒.top + 页号 * 页步 - 夹盒.top
+          : 盒.left + 页号 * 页步 - 夹盒.left;
+        /*
+          ⚠️⚠️ 这里必须是 floor，**不能 round**（2026-10-27 实测）
+          两栏一页时，右栏里的标题 / 高亮一律落在「k × 页步 + 页步/2」✗
+          而 JS 的 Math.round(k + 0.5) 是**向上**取整 → k+1 ✗
+          表现：目录点第 2 章，反而翻到第 3 页，第 2 章看不见 ✗
+          实测（裂洞，1180×820，共 81 页）：20 个标题里 11 个在右栏，**全部差一页**。
+          「+0.5px」只是吃掉 rect / transform 的浮点噪声，
+          离页边界还有半像素以上的内容不会被推去下一页 ✓
+        */
+        const 页 = Math.floor((相对 + 0.5) / 页步);
+        return Math.max(0, Math.min(Math.max(0, 总页() - 1), 页));
+      }
+
+      /** ★唯一入口★ 跳到第 n 页（目录 / 搜索 / **进度条拖动**共用）*/
+      function 跳到页(n: number): void {
+        if (!是翻页()) return;
+        页号 = Math.max(0, Math.min(Math.max(0, 总页() - 1), n));
+        应用位移();
+        /*
+          ⚠️ 这里必须亮胶囊 ✓（用户 2026-10-17：「手机端拖动进度条没有什么显示」）
+          拖动进度条 → 跳到比例() → 跳到页() ✓ 这条路径**没有滚动事件** ✗
+          之前只有"翻一页 / 滚动时"才调 显示胶囊() ✗ → 拖动时什么都不显示 ✗
+          放在这个**唯一入口**上 ✓ 目录跳转、搜索跳转、拖动 全都能亮 ✓
+        */
+        显示胶囊();
+      }
+      /** 把当前页号应用到位移上（内联样式，不依赖 CSS 变量 ✓）*/
+      function 应用位移(): void {
+        const 文 = 正文元素();
+        if (!文) return;
+        /* 竖排：整页上移（裁切由 .页面夹 负责）*/
+        if (是竖排()) {
+          文.style.transform = `translateY(${-页号 * 页步}px)`;
+          延迟存位置();
+          画进度();
+          return;
+        }
+        文.style.transform = `translateX(${-页号 * 页步}px)`;
+          延迟存位置();
+        /*
+          ⚠️ 翻页模式下**没有滚动事件** ✗ → `画进度()` 永远不会被调 ✓
+          所以进度条一直显示 0 ✗（用户实测"填充 0/267"）
+          → 每次换页都在这里顺手刷一次 ✓（滚动模式的刷新仍在 滚动时() 里 ✓）
+        */
+        画进度();
+      }
+
+      const 正文元素 = (): HTMLElement | null => 正文区.querySelector<HTMLElement>('.正文');
+
+      /** 一共多少页：内容总宽 ÷ 页宽 ✓ */
+      function 总页(): number {
+        const 文 = 正文元素();
+        const 宽 = 页步;
+        if (!文 || 宽 <= 0) return 1;
+        /*
+          拖动进度条期间布局不会变 → 页数只在 pointerdown 时量一次 ✓
+          否则每一发 pointermove 都要读一次 scrollWidth（强制重排），
+          用户 2026-10-24 报的"拖动特别卡顿"就有这一份
+        */
+        if (拖动中 && 拖动总页 > 0) return 拖动总页;
+        /*
+          ── 页数 & 精度 ─────────────────────────────────────────────
+          页数 = 列数。必须用 ceil：最后一页没排满时，round 会少算一页 ✗
+
+          ⚠️⚠️ 容差必须是**像素**，不能是「页的比例」（2026-10-27 实测）
+          scrollWidth / scrollHeight 返回的是**整数**（CSSOM 会取整），
+          而 页步 是浮点（手机 411.43 宽 → 页步 363.42）。
+          真实内容宽 = N × 页步，读回来可能是 N × 页步 + 0.3px ✗
+          → 除以页步就比 N 多一丁点（实测 0.0001 ~ 0.0016 页），
+            ceil 于是凭空多出一整页 ✗ —— 就是手机版末尾那张空页（用户报的）
+          旧写法减 0.001 页（≈0.34px）挡不住这个量级 ✗
+
+          改成减 2px：
+            · 整数化残差 < 1px → 一定被抹掉 ✓
+            · 页宽通常 300+px，减 2px 绝不可能吃掉一整页 ✓
+          实测（手机宽 320.4 / 360.75 / 390.5 / 428.57 / 432.1）：
+            旧算法都多 1 页，新算法与实际内容末页一致 ✓
+        */
+        const 容差像素 = 2;
+        if (是竖排())
+          return Math.max(1, Math.ceil((文.scrollHeight - 容差像素) / 宽));
+        return Math.max(1, Math.ceil((文.scrollWidth - 容差像素) / 宽));
+      }
+
+      /**
+       * 按当前窗口尺寸排版（进翻页模式 / 转屏 / 调窗口大小时调用）
+       * 手机 1 栏、电脑 2 栏；栏宽由页宽均分（电脑再把栏缝扣掉）✓
+       */
+      function 排页面(): void {
+        if (!是翻页()) return;
+        const 文0 = 正文元素();
+        if (!文0) return;
+        /*
+          ⚠️ 先统一清空上一次排版的内联样式，再按当前模式重排
+          不清的话：横排的 translateX / 页宽、竖排的单栏 / 位移会互相残留 ✗
+          切一次方向就得到错误的页高（实测 87 页变 48 页），只能刷新恢复 ✗
+        */
+        文0.style.width = '';
+        文0.style.height = '';
+        文0.style.columnCount = '';
+        文0.style.columnGap = '';
+        文0.style.transform = '';
+        正文区.style.paddingLeft = '';
+        正文区.style.paddingRight = '';
+        void 正文区.offsetHeight; // 强制重排，让下面的测量拿到干净尺寸
+
+        if (是竖排()) {
+          const 文 = 正文元素();
+          const 夹 = 正文区.querySelector<HTMLElement>('.页面夹');
+          if (!文 || !夹) return;
+          /* ⚠️ 必须显式设成 1 栏、0 缝：清空会让浏览器按 auto 处理，栏带就不生成了 */
+          文.style.width = '100%';
+          文.style.columnCount = '1';
+          文.style.columnGap = '0';
+          /* 横排翻页会写内联左右内边距，这里必须清掉，否则竖排页宽被压窄 */
+          正文区.style.paddingLeft = '';
+          正文区.style.paddingRight = '';
+          /*
+      ⚠️ 用 getBoundingClientRect().height（**浮点**）而不是 clientHeight（整数）✗
+         clientHeight 会把小数抹掉，页数一多就累积成"越来越偏" ✓（用户报的现象）
+         实测某尺寸下真实栏带高 596.4，按 596 翻，第 46 页就差出十几像素 ✗
+    */
+    页步 = Math.max(1, 夹.getBoundingClientRect().height || 夹.clientHeight);
+          页号 = Math.min(Math.max(0, 页号), 总页() - 1);
+          应用位移();
+          return;
+        }
+        const 栏数 = 是触摸端() ? 1 : 2;
+        const 缝 = 是触摸端() ? 0 : 48;
+        const 边距 = 是触摸端() ? 24 : 56;
+        /*
+          ⚠️⚠️ 这里原来算错了，导致"越翻越偏" ✗（用户 2026-10-17 报障）：
+            多栏排版里，相邻两栏的**步长 = 栏宽 + 栏缝** ✗ ——
+            一页有 N 栏，所以**一页的步长 = N × (栏宽 + 栏缝)** ✓
+            我原来写 `栏宽 = (页宽 − 缝×(N−1)) / N` ✗ →
+              两栏时 栏宽=476、步长=524、一页两栏步长=**1048** ✗ 却按 **1000** 位移 ✗
+              → **每页差 48px，越翻越偏** ✗（正是用户看到的现象）
+            正确算法：先定"一栏占的格子" = 页宽 / N ✓ 再减去缝 ✓
+         */
+        /*
+          页宽用**浮点**测（clientWidth 会取整 ✗ 与真实布局差 <1px，
+          页数一多同样会单向累积）
+        */
+        const 页宽 = 正文区.getBoundingClientRect().width - 边距 * 2;
+        if (页宽 <= 0) return;
+        const 栏宽 = 页宽 / 栏数 - 缝;
+        /*
+          ⚠️⚠️ 2026-10-17：**不再用 CSS 自定义属性** ✗
+          实测（手机 390px）：JS 写进去了 `--页边距=24px` ✓，
+          但 CSS 里 `var(--页边距, 32px)` 仍然取到**兜底值 32** ✗，
+          `width: var(--页宽)` 也失效 ✗ → 页边距与页宽全错 ✓ = 用户看到的现象 ✓
+          → 改成**直接写内联样式** ✓ 不经过变量 ✓ 一定能生效 ✓
+        */
+        const 文 = 正文元素();
+        if (!文) return;
+        正文区.style.paddingLeft = `${边距}px`;
+        正文区.style.paddingRight = `${边距}px`;
+        文.style.width = `${页宽}px`;
+        /*
+          ⚠️⚠️ 用 `column-count` 写死栏数，**不要用 `column-width`** ✗
+          用户实测（手机 411 宽）：`column-width: 363` 时浏览器切出了**2 栏** ✗ →
+          第二栏的头一截**从右边缘挤出来** ✓（就是截图右侧那条窄缝 ✗）
+          写死栏数后：手机**恰好 1 栏** ✓、电脑**恰好 2 栏** ✓ 不可能多 ✗
+          （栏宽由浏览器按 `(宽−缝× (栏数−1)) / 栏数` 均分 ✓ 不会溢出 ✓）
+        */
+        文.style.columnCount = String(栏数);
+        文.style.columnGap = `${缝}px`;
+        /*
+          ⚠️⚠️ **千万不要在这个元素上加 `overflow: hidden`** ✗
+          （2026-10-17 我加了，结果"第一页之后全是空白"✗）
+          因为它是**会移动的元素** ✓ —— 一旦它自己裁切 ✓
+          后面的栏就被裁掉了 ✗ 再怎么 translate 过去也是空白 ✗
+          正解：**裁切交给不动的容器** ✓（`.正文区` 的 `overflow: clip` ✓）
+                **移动的交给内容** ✓（这个元素的 `transform` ✓）
+        */
+        /*
+          一页的位移步长 = 页宽 + 缝 ✓（`column-width` 只是建议值，
+          浏览器会把栏拉伸填满 → N 栏的实际步长正好是 页宽 + 缝）
+          1 栏时缝为 0 → 步长 = 页宽 ✓
+        */
+        页步 = 页宽 + (栏数 > 1 ? 缝 : 0);
+        应用位移();
+        正文区.style.setProperty('--页上', '60px');
+        正文区.style.setProperty('--页下', '44px');
+        页号 = Math.min(Math.max(0, 页号), 总页() - 1);
+        应用位移();
+      }
+
+
+      function 翻一页(方向: number): void {
+        if (!是翻页()) return;
+        const 新 = Math.min(总页() - 1, Math.max(0, 页号 + 方向));
+        if (新 === 页号) return;
+        页号 = 新;
+        应用位移();
+        显示胶囊(); // 翻一页就亮一下"第 N / M 页 · P%" ✓
+        if (是触摸端()) void import('../../lib/界面收起').then((m) => m.收起界面());
+        // 翻页动作一律收起控件
+        设控件(false);
+        /* 翻页是用户动作，此时布局是有效的 → 在这里更新进度缓存最可靠 */
+        上次进度 = 读进度();
+        }
+
+      // ── 触摸端：点左右半屏 + 左右滑（**都是整页**✓）──
+      /*
+        ⚠️ 必须无条件绑定（2026-10-22 修）
+        原来写 `if (是触摸端() || 有触屏())`，而 `有触屏()` 要探针跑过才为真，
+        初始化时恒为 false → 点两侧翻页、左右滑动翻页的监听器根本没绑上 ✗
+        探针后来设了 data-touch，监听器也不会补绑 ✗
+        表现：平板上点屏幕不翻页、滑动也不翻页 ✗
+        → 无条件绑定，判断放进事件内部 ✓
+      */
+      {
+        正文区.addEventListener('click', (e) => {
+          if (!(是触摸端() || 有触屏())) return;   // 桌面鼠标不翻页
+          if (!是翻页()) return;
+          const t = e.target;
+          if (!(t instanceof Element)) return;
+          if (t.closest('a, img, button, .公式按钮, .正文 .katex, .圆钮, .阅读器UI, .配色器')) return;
+          const 盒 = 正文区.getBoundingClientRect();
+          /* 竖排：上半屏上一页、下半屏下一页 */
+          翻一页(
+            是竖排()
+              ? e.clientY - 盒.top < 盒.height / 2
+                ? -1
+                : 1
+              : e.clientX - 盒.left < 盒.width / 2
+                ? -1
+                : 1,
+          );
+        });
+
+        let 起X = 0;
+        let 起Y = 0;
+        /* 手指上下滑 → 唤出控件 1.5 秒；不拦默认行为，该滚还是滚 */
+        正文区.addEventListener('touchmove', (e) => {
+          if (!有触屏() || e.touches.length !== 1) return;
+          if (Math.abs(e.touches[0].clientY - 起Y) > 12) 设控件(true);
+        }, { passive: true });
+
+正文区.addEventListener(
+          'touchstart',
+          (e) => {
+            if (!是翻页() || e.touches.length !== 1) return;
+            起X = e.touches[0].clientX;
+            起Y = e.touches[0].clientY;
+          },
+          { passive: true },
+        );
+        正文区.addEventListener(
+          'touchend',
+          (e) => {
+            if (!是翻页()) return;
+            const t = e.changedTouches[0];
+            if (!t) return;
+            const dx = t.clientX - 起X;
+            const dy = t.clientY - 起Y;
+            // 横向位移够大、且明显比纵向大 → 翻页 ✓（否则当点击/纵向滚动）
+            /* 滑动不再翻页（与呼出控件冲突），只保留点击 */
+            void dx;
+          },
+          { passive: true },
+        );
+      }
+
+      // ── 桌面：滚轮 / Page Up / Page Down / ← →（**不做点击翻页** ✗）──
+      if (!是触摸端()) {
+        let 轮计时 = 0;
+        正文区.addEventListener(
+          'wheel',
+          (e) => {
+            if (!是翻页()) return;
+            e.preventDefault();
+            // 惯性滚动会连发很多次 → 节流，保证"一次手势一页" ✓
+            if (轮计时) return;
+            const 方向 = e.deltaY > 0 || e.deltaX > 0 ? 1 : -1;
+            if (Math.abs(e.deltaY) + Math.abs(e.deltaX) < 4) return;
+            轮计时 = window.setTimeout(() => {
+              轮计时 = 0;
+            }, 260);
+            翻一页(方向);
+          },
+          { passive: false },
+        );
+      }
+
+      /*
+        ⚠️⚠️ 保险：翻页模式下容器**绝不能真的滚动** ✗
+        虽然 CSS 已经是 `overflow: hidden`，但实测容器仍可能被程序化滚动
+        （`scrollLeft` 变成 120 / 200 ✗）—— 一旦滚了，就会出现用户最讨厌的
+        "滑到一半停在半栏" ✗
+        → 监听 scroll，**立刻归零** ✓（位移只允许由 `--页号` 的 translateX 产生 ✓）
+      */
+      (() => {
+        let 归零中 = false;
+        正文区.addEventListener(
+          'scroll',
+          () => {
+            if (!是翻页() || 归零中) return;
+            归零中 = true;
+            正文区.scrollLeft = 0;
+            正文区.scrollTop = 0;
+            window.requestAnimationFrame(() => {
+              归零中 = false;
+            });
+          },
+          { passive: true },
+        );
+      })();
+
+      window.addEventListener('keydown', (e) => {
+        if (!是翻页()) return;
+        if (e.key === 'PageDown' || (是竖排() ? e.key === 'ArrowDown' : e.key === 'ArrowRight')) {
+          e.preventDefault();
+          翻一页(1);
+        } else if (e.key === 'PageUp' || (是竖排() ? e.key === 'ArrowUp' : e.key === 'ArrowLeft')) {
+          e.preventDefault();
+          翻一页(-1);
+        }
+      });
+
+      /*
+        选「翻页」时把 `data-scroll` 顶成 horizontal、`data-writing` 顶成 horizontal-tb ——
+        不是为了横向滚动（容器已经不可滚了 ✗），而是为了**继承它那套全屏阅读色、
+        无边界的版式**（见文章页 CSS）✓ 切回「连续滚动」时从存储读回用户的值 ✓
+      */
+      function 应用阅读方式(): void {
+        const 根 = document.documentElement;
+        /*
+          ⚠️ 切排版的三条铁律（2026-10-22 晚；用户报了三种"切过去回开头"）
+          ① 进函数第一件事就闭麦（切换中 = true）✗
+             属性一改，MutationObserver 立刻触发 滚动时()，
+             而新排版的滚动偏移还是 0 → 读进度 = 0 → 把 上次进度 冲成 0 ✗
+             表现为：纵向↔横向、翻页→纵向 全部退回开头 ✓
+          ② 进度用"切换前"的值（内存优先，丢了退回存储）
+          ③ 定位放到下一帧（布局稳定后），做完才解锁
+        */
+        const 旧进度 = 上次进度 > 0 ? 上次进度 : 读存进度();
+        切换中 = true;
+
+        if (是翻页()) {
+          /*
+            翻页模式下滚动方向一律失活：横排翻页=横向两栏，竖排翻页=纵向栏带
+            只看文字方向
+          */
+          let 想竖排 = false;
+          try {
+            const 设 = JSON.parse(localStorage.getItem('awuwa.reader') || '{}') as Record<string, string>;
+            想竖排 = 设['data-writing'] === 'vertical-rl';
+          } catch {
+            /* 读不到按横排 */
+          }
+          根.setAttribute('data-scroll', 想竖排 ? 'vertical' : 'horizontal');
+          根.setAttribute('data-writing', 想竖排 ? 'vertical-rl' : 'horizontal-tb');
+          位置就绪时刻 = Date.now();
+          /*
+            切排版时把过渡关掉：`.正文` 有 `transition: transform .16s`，
+            元素被重新布局后过渡会卡在起点（内联已是 -46620px，计算值却是 0）
+          */
+          const 切换用文 = 正文元素();
+          if (切换用文) 切换用文.style.transition = 'none';
+          页号 = 0;
+          window.requestAnimationFrame(() => {
+            const 当进度 = 旧进度 > 0 ? 旧进度 : (上次进度 > 0 ? 上次进度 : 读存进度());
+            排页面();
+            const 总 = Math.max(1, 总页());
+            /* 总页=1 说明布局还没就绪，保持第 0 页，不要按比例瞎跳 */
+            页号 = 总 <= 1 ? 0 : Math.min(总 - 1, Math.max(0, Math.round(当进度 * (总 - 1))));
+            应用位移();
+            /*
+              ⚠️ 切换后布局可能还要再稳一两帧（CSS 应用、字体回流、图片尺寸）
+              只算一次会量到临时高度（实测 87 页变 48 页）→ 多次校正
+              排页面() 是幂等的，重复调用没有副作用
+            */
+            const 稳一下 = () => {
+              if (!是翻页()) return;
+              排页面();
+              应用位移();
+              画进度();
+              显示胶囊();
+            };
+            window.requestAnimationFrame(() => requestAnimationFrame(稳一下));
+            window.setTimeout(稳一下, 120);
+            window.setTimeout(稳一下, 300);
+            window.setTimeout(稳一下, 600);
+            window.setTimeout(() => { if (切换用文) 切换用文.style.transition = ''; }, 260);
+            /* 切换过程中排过临时布局，胶囊可能显示旧的页数 → 收尾时刷一次 */
+            window.setTimeout(() => { if (是翻页()) { 画进度(); 显示胶囊(); } }, 300);
+            切换中 = false;
+          });
+        } else {
+          try {
+            const 设 = JSON.parse(localStorage.getItem('awuwa.reader') || '{}') as Record<string, string>;
+            根.setAttribute('data-scroll', 设['data-scroll'] === 'horizontal' ? 'horizontal' : 'vertical');
+            if (设['data-writing'] === 'vertical-rl') 根.setAttribute('data-writing', 'vertical-rl');
+          } catch {
+            根.setAttribute('data-scroll', 'vertical');
+          }
+          /* 离开翻页：把内联样式还原，交回普通布局 ✓ */
+          const 文 = 正文元素();
+          正文区.style.paddingLeft = '';
+          正文区.style.paddingRight = '';
+          if (文) {
+            文.style.width = '';
+            文.style.columnCount = '';
+            文.style.columnGap = '';
+            文.style.transform = '';
+          }
+          window.requestAnimationFrame(() => {
+            const 当进度 = 旧进度 > 0 ? 旧进度 : (上次进度 > 0 ? 上次进度 : 读存进度());
+            if (当进度 > 0) 设进度(当进度);
+            切换中 = false;
+          });
+        }
+      }
+
+      应用阅读方式();
+
+      /*
+        ★关键桥接★ 翻页模式下把所有 `scrollIntoView` 变成「翻到那一页」✓
+        为什么要全局拦截：
+          翻页的"位置"是 `页号` ✗，而**目录、页内搜索、全站搜索、公式跳转**
+          全都在调 `scrollIntoView` ✗ —— 页面已经锁死不滚 ✓ 所以它们全失效 ✗
+          一个个去改既易漏、以后新增的调用点还会再坏 ✗
+          → 拦在源头一次解决 ✓
+      */
+      const 原生滚动到 = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (this: Element, ...参: unknown[]): void {
+        if (是翻页() && this instanceof HTMLElement) {
+          跳到页(元素在第几页(this));
+          return;
+        }
+        原生滚动到.apply(this, 参 as never);
+      };
+
+      /*
+        ⚠️⚠️ 为什么用 `ResizeObserver` 而不是 `resize` 事件（用户 2026-10-17 报"小窗口错位"）：
+          `resize` 触发时**布局还没完成** ✗ → 这时候读 `clientWidth` 拿到的是**旧尺寸** ✗
+          → `--页宽` / `--栏宽` 按旧尺寸算 ✗ → 栏对不齐、文字被裁 ✗
+          `ResizeObserver` 在**布局完成后**回调 ✓ 且容器自身尺寸变化也能捕捉 ✓
+        （只观察 `.正文区` 本身；我们改的是它内部的 CSS 变量，不会引起它自己再变 ✗ 无循环 ✓）
+      */
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => {
+          if (!是翻页()) return;
+          排页面();
+        }).observe(正文区);
+      }
+
+      window.addEventListener('resize', () => {
+        /*
+          窗口大小变了必须**整页重算** ✓（用户要求）
+          ⚠️ 重算后**页号要按比例换算** ✗ 只夹范围是不够的：
+             页宽变了，同一个"第 5 页"已经指向完全不同的内容 ✗
+             直接用旧页号 → 位移量对不上新页宽 → 文字会整体跑偏 ✓
+               （用户 2026-10-17 报的"窗口变小会导致文字整体往右移"）
+          → 按"读到的比例"换算：新页号 = 旧页号 × 新总页 / 旧总页 ✓
+        */
+        if (!是翻页()) return;
+        const 旧总 = Math.max(1, 总页());
+        const 比例 = Math.min(0.999, 页号 / 旧总);
+        // 延到下一帧：等布局稳定后再量 ✓（`resize` 里直接量会拿到旧尺寸 ✗）
+        window.requestAnimationFrame(() => {
+          排页面();
+          const 新总 = 总页();
+          页号 = Math.min(新总 - 1, Math.max(0, Math.round(比例 * 新总)));
+          应用位移();
+          /*
+            改窗口后布局可能还要再稳一帧（字体回流、滚动条出现/消失都会改尺寸）
+            → 再补两次位移，避免停在差半栏的中间态
+          */
+          window.requestAnimationFrame(() => { if (是翻页()) 应用位移(); });
+          window.setTimeout(() => { if (是翻页()) 应用位移(); }, 150);
+        });
+      });
+
+      /*
+        往返缓存（bfcache）恢复时必须重排（2026-10-20）
+        用户实测：先看一页，返回书目页，再进阅读器，文字会一路溢到屏幕最底部；
+        清掉缓存后正常，反复进出又异常。
+        原因：浏览器的往返缓存把整个页面原样存下来再还原，
+              排版结果还是上一次的，而 resize 不会触发，所以不会重算。
+        pageshow 的 persisted 为真就说明是缓存还原。
+      */
+      window.addEventListener('pageshow', (e) => {
+        if (!(e as PageTransitionEvent).persisted) return;
+        window.requestAnimationFrame(() => {
+          if (!是翻页()) return;
+          排页面();
+          页号 = Math.min(Math.max(0, 页号), Math.max(1, 总页()) - 1);
+          应用位移();
+        });
+      });
+
+      new MutationObserver(() => 应用阅读方式()).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-page'],
+      });
+      window.addEventListener('scroll', 滚动时, { passive: true });
+
+      /*
+        兜底轮询（重要）：
+        **`scroll` 事件依赖浏览器产出帧**，在不容易产帧的环境里会迟迟不来
+        —— 实测无头环境里改动 scrollLeft 后 scroll 事件**根本不触发**，
+        高亮就永远停在第一章 ✗（这个坑我踩过）。
+        这里用 200ms 的低频定时器盯着滚动位置，**只在位置真的变了**才重算，
+        代价可以忽略，但保证高亮在任何环境下都跟得上。
+      */
+      let 上次位置 = '';
+      function 位置串(): string {
+        return 正文区.scrollLeft + '|' + 正文区.scrollTop + '|' + window.scrollY;
+      }
+      window.setInterval(() => {
+        const 现 = 位置串();
+        if (现 === 上次位置) {
+          // 位置不再变化 → 这一轮滚动结束，清掉"由滚轮"标记
+          本轮由滚轮 = false;
+          return;
+        }
+        上次位置 = 现;
+        滚动时();
+      }, 200);
+      window.addEventListener('resize', 滚动时);
+      new MutationObserver(() => {
+        滚动时();
+        /*
+          竖排/横排、纵向/横向 切换后要把位置找回来（2026-10-22 晚）
+          进度是用捕获阶段的监听、在属性变更**之前**记下的 ✓
+        */
+        /*
+          ⚠️ 换方向复位期间由新的观察器接管（复位再进翻页），这里必须让路：
+             否则两边都会设进度，后一个用滚动坐标算出的值会把位置带偏
+             （实测：横排第 10 页切竖排后跳到第 17 页）
+        */
+        if (切换前进度 > 0) {
+          const 进度 = 切换前进度;
+          切换前进度 = 0;
+          切换中 = true;
+          window.requestAnimationFrame(() => {
+            设进度(进度);
+            切换中 = false;
+          });
+        }
+      }).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-writing', 'data-scroll', 'style'],
+      });
+      恢复位置();
+      /*
+        ── 对外接口（阶段 E，2026-10-22）──────────────────────────
+        本地导入的书，正文是**浏览器端**塞进来的 ✗ 服务端渲染不了 ✗
+        所以要在内容注入之后，再让阅读器重排一次。
+        这里只暴露"重排"这一件事，不暴露内部状态 ✓
+      */
+
+                        window.addEventListener('阅读器-换方向前', () => {
+                          换方向进度 = 是翻页() && 位置就绪时刻 ? 读进度() : -1;
+                        });
+                        
+                        /*
+                          换文字方向 = **存档 + 整页重载**（2026-10-23 用户提议）
+                          两种翻页模式的排版结构完全不同，热切换会量到临时尺寸、
+                          而且位置恢复有两套机制互相覆盖（实测第 10 页会跳到第 16 页）✗
+                          重载 = 用户本来就在做的「刷新一下」，只是自动完成；代码也更少 ✓
+                        */
+                        let 待重载 = false;
+                        let 记录方向 = document.documentElement.getAttribute('data-writing');
+                        new MutationObserver(() => {
+                          const 现 = document.documentElement.getAttribute('data-writing');
+                          if (现 === 记录方向 || 待重载) return;
+                          记录方向 = 现;
+                          if (!是翻页() || !位置就绪时刻) return;
+                          待重载 = true;
+                          const 进度 = 换方向进度 >= 0 ? 换方向进度 : 上次进度;
+                          const 键 = 位置键();
+                          if (键) {
+                            try {
+                              localStorage.setItem(键, JSON.stringify({ 进度: 进度 >= 0.99 ? 0 : 进度, 时间: Date.now() }));
+                            } catch {
+                              /* 存不进去也照常重载 */
+                            }
+                          }
+                          location.reload();
+                        }).observe(document.documentElement, {
+  attributes: true,
+  /*
+    连「阅读方式」一起盯着：翻页 ↔ 连续滚动也是两套排版，
+    热切换同样会留下残留样式 ✗ 干脆也走「存档 + 重载」这一条路 ✓
+  */
+  attributeFilter: ['data-writing', 'data-page'],
+});
+                                                (window as unknown as Record<string, unknown>).__阅读器 = {
+        重排: () => {
+          排页面();
+          应用位移();
+          更新高亮();
+        },
+        总页: () => 总页(),
+      };
+      更新高亮();
+      }
+  }
+</script>

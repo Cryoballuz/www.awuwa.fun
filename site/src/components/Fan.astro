@@ -1,0 +1,79 @@
+---
+// 首页的彩虹风扇（需求 R1~R4、R8；技术方案 §11.1）
+//
+// 要点：
+//  · SVG **内联进 HTML**（不额外发请求，首屏不白屏）
+//  · 素材副本已去掉写死的 width/height，只留 viewBox（可自适应）
+//  · 旋转用 CSS transform（走 GPU，不吃 CPU），不引入任何动画库
+//  · 尊重 prefers-reduced-motion：开启则停转，只显示静态风扇
+//  · 页面不可见时暂停动画（省手机电）
+//
+// ⚠️ 用户 2026-10-14 决定：**不给叶片加描边**，保持原样。
+//    令牌 --fan-stroke 现为 none；要改回来只需改令牌 + 在这里启用 stroke。
+import fanSvg from './fan.svg?raw';
+---
+
+<div class="fan" data-fan set:html={fanSvg} />
+
+<style>
+  /*
+    尺寸由**使用方**传入：首页在 .home 上定义 --fan-size（含各断点的覆盖），
+    这里只消费它。这样「风扇尺寸」与「按钮总宽」共用同一个来源，
+    不会出现"改了风扇忘了改按钮"的漂移。
+
+    兜底值 = 手机尺寸，保证这个组件被单独用到时也是合理的。
+    ⚠️ 站点副本的 viewBox 已**紧凑裁切**到图形外接框，
+       所以 width 就等于「可见风扇的直径」（不再有 16% 空白浪费）。
+  */
+  .fan {
+    width: var(--fan-size, min(62vw, 290px));
+    aspect-ratio: 1 / 1;
+    display: block;
+  }
+
+  .fan :global(.fan-svg) {
+    width: 100%;
+    height: 100%;
+    display: block;
+    /* 15s 一圈、**顺时针**（用户 2026-10-14 改用镜像版 SVG 并把方向改为顺时针） */
+    animation: fan-spin 15s linear infinite;
+    will-change: transform;
+  }
+
+  /* 用户决定不加描边 —— 令牌已是 none；若将来要加，改令牌即可生效 */
+  .fan :global(.fan-svg path) {
+    stroke: var(--fan-stroke);
+    stroke-width: 8;
+    stroke-linejoin: round;
+  }
+
+  @keyframes fan-spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      /* 正角度 = 顺时针（用户 2026-10-14 指定；配合他做的镜像版 SVG） */
+      transform: rotate(360deg);
+    }
+  }
+
+  /* 无障碍：系统开启「减少动态效果」→ 停止旋转 */
+  @media (prefers-reduced-motion: reduce) {
+    .fan :global(.fan-svg) {
+      animation: none;
+    }
+  }
+</style>
+
+<script>
+  // 页面切到后台时暂停动画（省手机电）；回到前台再继续
+  const fans = document.querySelectorAll<HTMLElement>('[data-fan] .fan-svg');
+  if (fans.length) {
+    document.addEventListener('visibilitychange', () => {
+      const state = document.hidden ? 'paused' : 'running';
+      fans.forEach((el) => {
+        (el as HTMLElement).style.animationPlayState = state;
+      });
+    });
+  }
+</script>

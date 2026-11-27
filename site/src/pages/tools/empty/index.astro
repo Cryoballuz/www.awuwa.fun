@@ -1,0 +1,45 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import BackLink from '../../../components/BackLink.astro';
+import Footer from '../../../components/Footer.astro';
+---
+
+<BaseLayout title="空工具 · 水晶生态站">
+  <BackLink href="/tools/" label="小工具" />
+
+  <main class="占位页">
+    <p class="眉">小工具</p>
+    <h1>空工具</h1>
+    <p class="说明">这个工具还没做，先在这里占个位置。</p>
+    <Footer />
+  </main>
+</BaseLayout>
+
+<style>
+  .占位页 {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 110px 24px 96px;
+  }
+
+  .眉 {
+    margin: 0 0 12px;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+  }
+
+  .占位页 h1 {
+    margin: 0 0 16px;
+    font-family: var(--font-title);
+    font-size: 1.7rem;
+    border: 0;
+  }
+
+  .说明 {
+    margin: 0;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    line-height: 1.8;
+  }
+</style>

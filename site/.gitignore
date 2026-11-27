@@ -1,0 +1,27 @@
+# 依赖与构建产物
+node_modules/
+dist/
+.astro/
+
+# 搜索索引（dev 下用的那一份）—— 由 `pnpm 索引` 生成，属于产物，不进 git
+public/pagefind/
+
+# 字体与书稿同步/构建生成物（服务器本地保留字体和版本状态）
+public/fonts/
+public/covers/
+public/epub-assets/
+public/tools/map/
+public/版本.json
+src/content/posts/
+src/数据/版本.json
+src/lib/投稿指南内容.ts
+
+# 包管理器缓存（本项目把它放在工作区内部，见 tools/env.sh）
+.pkgcache/
+
+# 编辑器 / 系统
+.DS_Store
+*.log
+
+# 字体子集化的中间产物
+.fontbuild/

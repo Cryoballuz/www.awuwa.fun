@@ -1,0 +1,125 @@
+---
+/**
+ * 404 页（2026-10-17）
+ *
+ * Astro 的约定：`src/pages/404.astro` → 产物 `404.html` ✓
+ * 部署时让服务器把"找不到的路径"指向它 ✓（见 `docs/07-部署清单.md`）
+ *
+ * 设计：
+ *   · 与全站同一套「纸」的语言 ✓（阅读底色 + 宋体 + 主题色链接 ✓）
+ *   · **只给两条出路** ✓ —— 回首页 / 去阅读 ✓
+ *     不放搜索框 ✗：404 时用户最需要的是"回到能走的地方" ✓
+ *   · 不卖萌、不报错堆栈 ✓ —— 一句话说清楚 + 立刻给出路 ✓
+ *
+ * ⚠️ `可索引={false}` ✓ —— 404 页不该被搜索引擎收录 ✗
+ */
+
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout title="页面不存在 · 水晶生态站" description="没有这个页面" 可索引={false}>
+  <main class="丢失">
+    <p class="码" aria-hidden="true">404</p>
+
+    <h1 class="话">这一页不在了</h1>
+
+    <p class="说">
+      可能是地址打错了一个字，也可能它从来没有存在过。
+    </p>
+
+    <nav class="去处" aria-label="可以去的两个地方">
+      <a class="按钮 按钮--主" href="/">回首页</a>
+      <a class="按钮" href="/read/">去阅读</a>
+    </nav>
+  </main>
+</BaseLayout>
+
+<style>
+  .丢失 {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 40px 24px calc(40px + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+    color: var(--fg);
+    font-family: var(--font-body);
+  }
+
+  /*
+    大号的 404：只做装饰 ✓ 用极淡的颜色 ✓
+    `aria-hidden` 已标 ✓ 读屏软件不会念它 ✓
+  */
+  .码 {
+    margin: 0 0 8px;
+    font-family: var(--font-title);
+    font-size: clamp(72px, 18vw, 132px);
+    font-weight: 700;
+    line-height: 0.9;
+    letter-spacing: 0.04em;
+    color: var(--hairline);
+    user-select: none;
+  }
+
+  .话 {
+    margin: 0 0 14px;
+    font-family: var(--font-title);
+    font-size: clamp(20px, 5vw, 26px);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .说 {
+    margin: 0 0 32px;
+    max-width: 26em;
+    font-size: 15px;
+    line-height: 1.9;
+    color: var(--fg-muted);
+  }
+
+  .去处 {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .按钮 {
+    display: inline-block;
+    padding: 11px 26px;
+    border-radius: 999px;
+    border: 1px solid var(--hairline);
+    background: var(--bg-content);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.4;
+    text-decoration: none;
+    transition:
+      border-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+
+  .按钮:hover {
+    border-color: var(--capsule-fg);
+    color: var(--capsule-fg);
+  }
+
+  .按钮:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* 主按钮：主题色实心 ✓ 视觉上先引导"回首页" ✓ */
+  .按钮--主 {
+    background: var(--capsule-fg);
+    border-color: var(--capsule-fg);
+    color: var(--bg-content);
+  }
+
+  .按钮--主:hover {
+    color: var(--bg-content);
+    opacity: 0.9;
+  }
+</style>

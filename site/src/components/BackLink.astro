@@ -1,0 +1,94 @@
+---
+// 左上角的返回键（用户 2026-10-14 要求）
+//
+// 形态演进：
+//  · 第一版：胶囊按钮（蓝底蓝字）——用户看过后要求去掉
+//  · 现在：**只有灰色文字，没有底色、没有边框、没有内边距**；鼠标移上去颜色变化
+//
+// 颜色为什么不直接用链接蓝：
+//   用 `--fg-dim`（次要文字色）→ 悬停变 `--fg`（正文色）。这两个都是令牌，
+//   具体色值只在 tokens.css 里有一份（设计规范 §2.5：颜色不许有第二个来源）。
+//   · 深色主题下 `--fg` 比 `--fg-dim` **更亮** → 字面意义的"变亮" ✅
+//   · 纸白/米黄主题下 `--fg` 比 `--fg-dim` **更深** → 变深、变更显眼
+//     （浅底上若真让颜色变"亮"，可读性会下降，反而更难找到它）
+//   两种情况都朝"更清楚"的方向走，所以"指向哪里"的提示永远成立。
+//
+// ⚠️ 保留 `position: fixed`（用户此前要求的"左上角"）与 36px 的可点高度。
+//
+// 📱 **手机（≤640px）上直接隐藏**（用户 2026-10-14 决定）：
+//   原因是纯文字 + 固定定位会与滚过来的正文**叠字**（实证见
+//   `screenshots/返回键-滚动中的表现.png`）。而手机上**系统自带的返回手势**
+//   本来就够用，再放一个会撞字的按钮只会添乱。
+//   用 `display: none`（而不是 `visibility: hidden`）→ 同时从无障碍树里消失，
+//   读屏软件不会读到一个看不见的链接。
+interface Props {
+  href: string;
+  /** 去处的中文名，例如「首页」「阅读」 */
+  label: string;
+}
+
+const { href, label } = Astro.props;
+---
+
+<a class="返回键" href={href}>
+  <span class="箭头" aria-hidden="true">←</span>
+  <span>{label}</span>
+</a>
+
+<style>
+  .返回键 {
+    position: fixed;
+    top: max(14px, env(safe-area-inset-top));
+    left: 14px;
+    z-index: 20;
+
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    /* 只保留一点可点高度，方便鼠标/手指命中；视觉上仍是纯文字 */
+    height: 36px;
+    padding: 0;
+
+    /* 去掉按钮感：无底色、无边框、无圆角、无阴影 */
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.9rem;
+    line-height: 1;
+    text-decoration: none;
+
+    /* 只动颜色，不动位置（避免"控件味"） */
+    transition: color 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  .返回键:hover,
+  .返回键:focus-visible {
+    color: var(--fg);
+  }
+
+  /* 键盘用户仍需要看得见焦点，所以保留焦点圈（鼠标点击不显示） */
+  .返回键:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 4px;
+  }
+
+  .箭头 {
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  /*
+    📱 手机：整条返回键隐藏（用户 2026-10-14 决定 —— 用系统返回手势就够，
+    而且纯文字固定在左上角会和滚过来的正文叠字）。
+    `display: none` 会让它同时从无障碍树里消失，比视觉隐藏更干净。
+  */
+  @media (max-width: 640px) {
+    .返回键 {
+      display: none;
+    }
+  }
+</style>

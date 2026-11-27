@@ -1,0 +1,208 @@
+---
+/**
+ * 阅读器右下/右上的半透明圆形按钮（「字」「搜」「节」）
+ *
+ * 规格出处：docs/03-design-spec.md §4.4 / §2.4.1（令牌 --fab-*）
+ *   · 直径 44px（同时满足点击目标 ≥44px）
+ *   · 距屏幕边缘 16px
+ *   · 「字」在右上（距顶 safe-area + 40px）；「搜」「节」在右下（距底 128 / 72px）
+ *   · 常态不透明度 0.72，悬停/按下为 1.0
+ */
+interface Props {
+  /** 受控面板的 id（用于 aria-controls） */
+  controls?: string;
+  /** 逻辑名：type | search | toc —— 交给外壳脚本识别 */
+  name: string;
+  /** 按钮上显示的字 */
+  label: string;
+  /** 无障碍名称（读屏用），例如「字：排版设置」 */
+  title: string;
+  /** 位置：右上 / 右下偏上（搜）/ 右下偏下（节） */
+  slot: 'top' | 'mid' | 'low' | 'prev' | 'next';
+  /**
+   * 换成别的数据属性（可选）。
+   * 上/下一章按钮**不是面板开关**，不能带 `data-reader-toggle`
+   * （否则会被 ReaderUI 的点击处理器当成「开关面板」）→ 传 `data-chapter-prev` 之类 ✓
+   */
+  动作?: string;
+  /**
+   * 键盘快捷键（**无障碍必需**：读屏软件靠 `aria-keyshortcuts` 才能念出来）。
+   * 用 WAI-ARIA 的写法，例如 `'['`、`'F9'`、`'Control+G'`。
+   */
+  /** 键盘快捷键（可选：上/下一章不改键位，所以不传）*/
+  keyshortcut?: string;
+}
+
+const { controls, name, label, title, slot, keyshortcut, 动作 } = Astro.props;
+---
+
+<button
+  type="button"
+  class:list={['圆钮', `圆钮--${slot}`]}
+  {...(动作 ? { [动作]: '' } : { 'data-reader-toggle': name })}
+  {...(controls ? { 'aria-controls': controls, 'aria-expanded': 'false' } : {})}
+  aria-label={keyshortcut ? `${title}（快捷键 ${keyshortcut}）` : title}
+  {...(keyshortcut ? { 'aria-keyshortcuts': keyshortcut } : {})}
+  title={keyshortcut ? `${title}（${keyshortcut}）` : title}
+>
+  {label}
+</button>
+
+<style>
+  .圆钮 {
+    position: fixed;
+    right: var(--fab-inset);
+    z-index: var(--z-fab);
+
+    width: var(--fab-size);
+    height: var(--fab-size);
+    padding: 0;
+    border-radius: 50%;
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    background: var(--fab-bg);
+    border: 1px solid var(--fab-stroke);
+    color: var(--fab-fg);
+    /*
+      用户 2026-10-15 要求：「把『字』『节』『搜』三个按钮的字体改成 Noto Serif 系列，
+      并且要加粗，**如同标题字**」→ 用标题字族（`--font-title` 就是 `--font-serif`）
+      + 700，与 h1 的默认字重一致。
+    */
+    font-family: var(--font-title);
+    font-weight: 700;
+    font-size: 15px;
+    line-height: 1;
+
+    /* 常态半透明（设计规范 §4.4） */
+    /*
+      ── 圆钮的「实度」（2026-10-17 定稿）────────────────────────────
+      用户先要 44% → 再要 80% → 最后 **90%** ✓ 现在就是 90%。
+
+      ⚠️⚠️ 两条都试过、都不能用的写法，别再走回头路：
+        ① `opacity: 0.8` 控制实度 ✗
+           它会把**标签文字**一起淡化，而且和 `backdrop-filter` 写在同一元素上
+           会互相打架 ✗（opacity 把元素拆成独立合成层，背板就取不到了 → 模糊失效）
+        ② `backdrop-filter: blur()` 做毛玻璃 ✗
+           **真机上完全不生效** ✗（Firefox 与部分 Linux 桌面合成器下靠不住）
+           用户实测两次：文字照样清清楚楚 ✗
+
+      → 结论：**用背景色的 alpha 做「实度」，不做模糊** ✓
+         `--fab-bg` 本身 95% 不透明，再乘 95% ≈ **90.25%** ✓
+         好处：标签文字保持 100% 清晰 ✓ 且不依赖任何高级特性 ✓
+         下面第一行是不支持 `color-mix` 时的兜底（退回 95%）✓
+    */
+    background: var(--fab-bg);
+    background: color-mix(in srgb, var(--fab-bg) 95%, transparent);
+    opacity: 1;
+    cursor: pointer;
+    transition:
+      opacity var(--dur-1) var(--ease-out),
+      background-color var(--dur-1) var(--ease-out);
+  }
+
+  .圆钮:hover,
+  .圆钮:focus-visible {
+    background: var(--fab-bg);
+    opacity: 1;
+  }
+
+  .圆钮:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* 面板打开时该按钮保持实心，表示"是我开着的" */
+  .圆钮[aria-expanded='true'] {
+    opacity: 1;
+  }
+
+  /*
+    「字」固定在右上角。
+    ⚠️ 2026-10-17 用户：「"字"按钮位置看起来不太对称，请将其移动到和"+"按钮
+       上下对称的位置吧，现在稍微有点偏下了」
+    → 原来距顶 **40px**，而右下角的「＋」距底只有 **16px**（= `--fab-inset`）✗
+      改成**同一个 `--fab-inset`** → 上下镜像对称 ✓
+      （同时把安全区叠进去，有刘海的机型也对称 ✓）
+  */
+  .圆钮--top {
+    top: calc(env(safe-area-inset-top, 0px) + var(--fab-inset));
+  }
+
+  /*
+    ⚠️ 位置 2026-10-15 由用户要求整体下移：
+       「搜」「节」需要往下移一点，使「节」与左下角的「色」按钮**左右对齐**。
+    于是「节」= `--fab-inset`（16px，与「色」用同一个表达式）；
+    「搜」在「节」正上方，间距 = 直径 + 12px。
+    （设计规范 §4.4 已同步；原来是 72 / 128px，那是给底部滑块留位的，现已不需要。）
+  */
+  /*
+    ⚠️ 2026-10-17（M5）起：mid/low **整体上移一档（56px）**，
+    给左下/右下的「上一章」「下一章」让位（用户第 5 条「把原来的按钮挤上去一个单位」）✓
+    一档 = `--fab-size`(44) + 12 间距 = 56px ✓
+  */
+  .圆钮--mid {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset) + 56px + var(--fab-size) + 12px);
+  }
+
+  .圆钮--low {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset) + 56px);
+  }
+
+  /* 上/下一章：左下 / 右下（桌面端）*/
+  .圆钮--prev {
+    left: var(--fab-inset);
+    right: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset));
+  }
+
+  .圆钮--next {
+    right: var(--fab-inset);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset));
+  }
+
+  /* 到头了置灰 */
+  .圆钮:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+
+  /*
+    ── 移动端：三个圆钮**整体上移一档**（56px，即 44 直径 + 12 间距）──
+    用户 2026-10-16 第 4 条：「"色""节""搜"整体向上移动一点，留出进度条」。
+    ⚠️ 必须**同时**上移，否则底部进度条的 32px 命中区会盖住它们 ✗
+       （进度条 z-index 40 > 圆钮 35，会把点击吃掉）
+    一档 = `--fab-size` + 12px = 56px ✓
+  */
+  /*
+    ⚠️ 这里原来有两条「移动端上移一档」的覆盖 —— **已删除**：
+    桌面端本身现在也带 `+56px`（给上/下一章让位），两边值完全相同 ✓
+    保留重复规则只会让人误以为两端还有差异 ✗
+
+    移动端单独需要调的只有 prev/next：它们要**贴着进度条的细线** ✓
+    细线在 `safe-area + 24px` 处；按钮 44 高 → 底边 = 24 − 22 = 2px ✓
+  */
+  :root[data-device='mobile'] .圆钮--prev,
+  :root[data-device='mobile'] .圆钮--next {
+    /*
+      ⚠️ 用户 2026-10-17：「手机端的按钮位置已经触底了，请往上一点，
+      要求和"色""节"的距离与"节"到"搜"的距离一样」
+      → 「节」(距底 72) 到「搜」(距底 128) = **56px** ✓
+        所以章节按钮距底 = 72 − 56 = **16px** ✓（原来 2px 太贴底 ✗）
+      横向上它们仍在 16~60px，而进度条轨道从 72px 才起 → **不重叠** ✓
+    */
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    /*
+      ⚠️⚠️ 必须把 z-index 提到**进度条遮罩之上** ✗
+      进度条遮罩是 `--z-slider`(40)、圆钮是 `--z-fab`(35) ——
+      遮罩虽然 `pointer-events: none`（不挡点击），但它是**不透明的** →
+      会把贴在那里的两个章节按钮**整个涂掉**（看不见 ✗）
+      （2026-10-17 实测：位置、点击都对，就是"看不见"）
+    */
+    z-index: calc(var(--z-slider) + 1);
+  }
+
+  /* 📱 手机隐藏由外层 .阅读器UI 统一负责（见 ReaderUI.astro），此处不重复 */
+</style>

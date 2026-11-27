@@ -1,0 +1,49 @@
+---
+/*
+  页脚：备案信息（2026-10-23）
+
+  合规依据：已备案网站应在页面底部标明备案号，并链接到工信部备案系统。
+  用户决定：**只在首页与阅读书目页悬挂**；阅读器是全屏阅读界面，暂不挂
+           （若被通知整改再补）。
+
+  写法要求（别改）：
+    · 必须是**文字**，不能是图片
+    · 必须能点击跳转到 https://beian.miit.gov.cn/
+    · 号码要与备案信息一字不差，含末尾的 `-1`
+*/
+const 备案号 = '渝ICP备2026008052号-1';
+---
+
+<footer class="页脚">
+  <a class="备案" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
+    {备案号}
+  </a>
+</footer>
+
+<style>
+  .页脚 {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-family: var(--font-ui);
+    color: var(--fg-dim);
+    /* 与正文同等可读，但不抢视觉 */
+    font-size: 0.8rem;
+    line-height: 1.6;
+    padding: 18px 16px max(18px, env(safe-area-inset-bottom));
+  }
+
+  .备案 {
+    color: inherit;
+    text-decoration: none;
+    opacity: 0.85;
+    transition: opacity 150ms var(--ease-out);
+  }
+
+  .备案:hover,
+  .备案:focus-visible {
+    opacity: 1;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

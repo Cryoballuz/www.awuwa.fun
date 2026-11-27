@@ -1,0 +1,300 @@
+---
+/**
+ * 投稿指南按钮（2026-10-18）
+ *
+ * 用户要求：「在阅读页面放一个像现在 RSS 订阅的小按钮，
+ *   就放在页面的最右下角，不需要圆形框，一个问号即可，
+ *   点击之后出来一个小弹窗，显示上传指导」
+ *
+ * 设计：
+ *   · **扁平问号** ✓ 无圆形底 ✓（和 RSS 图标同一套风格 ✓）
+ *   · 固定在**右下角** ✓ —— 但要避开已有按钮 ✗
+ *     右下角从下往上依次是：「＋」(16px) →「色」(72px) → 这个「?」(128px) ✓
+ *   · 点开 → 一张卡片 ✓ 内容由 `投稿指南内容.ts` 提供 ✓
+ *     （那个文件由 `tools/生成投稿指南.mjs` 从 `docs/11-投稿指南.md` 生成 ✓）
+ *   · 内容可滚动 ✓ 手机上接近全屏 ✓
+ *   · 关：点外面 / Esc / 再点一次 ✓
+ */
+
+import { 投稿指南HTML } from '../../lib/投稿指南内容';
+---
+
+<div class="投稿" data-guide>
+  <button
+    type="button"
+    class="投稿钮"
+    data-guide-open
+    aria-expanded="false"
+    aria-label="投稿指南"
+    title="投稿指南"
+  >
+    <span aria-hidden="true">?</span>
+  </button>
+
+  <div class="投稿板" data-guide-panel hidden>
+    <div class="投稿板头">
+      <p class="投稿板题">投稿指南</p>
+      <button type="button" class="投稿关" data-guide-close aria-label="关闭">
+        <span aria-hidden="true">×</span>
+      </button>
+    </div>
+
+    <div class="投稿板身" data-guide-body set:html={投稿指南HTML} />
+  </div>
+</div>
+
+<style>
+  /*
+    ⚠️ 样式写在全局（不用 Astro 的 scoped ✗）
+    因为 `set:html` 插入的内容**拿不到 scoped 的属性选择器** ✗
+    → 用 `.投稿板身 :global(...)` 或直接全局 ✓ 这里选全局 ✓
+  */
+
+  /*
+    位置：**照抄阅读器的「＋」** ✓（用户 2026-10-18：「挪出来」= 位置也要一致 ✓）
+    阅读器里「＋」是 `right: var(--fab-inset)` + `bottom: var(--fab-inset)` ✓
+    列表页没有 `--fab-inset` ✗ → 兜底 16px ✓
+  */
+  .投稿 {
+    position: fixed;
+    right: var(--fab-inset, 16px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--fab-inset, 16px));
+    z-index: var(--z-panel);
+  }
+
+  /*
+    ⚠️ 2026-10-18 用户：「把阅读器的加号按钮**复制**到阅读书目页面，然后改成问号」
+       → 所以这里**照抄**阅读器那个圆钮的样式 ✓
+         尺寸 44×44 ✓ 正圆 ✓ 半透明底 ✓ 同一个 `--fab-*` 变量 ✓
+    ⚠️ 位置也照抄「＋」：`right: 16px` + `bottom: 16px` ✓
+       （阅读器里「＋」就在右下角 ✓ 这里放同一个位置 ✓）
+  */
+  .投稿钮 {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    background: color-mix(in srgb, var(--fab-bg) 95%, transparent);
+    border: 1px solid var(--fab-stroke);
+    color: var(--fg-muted);
+    font-family: var(--font-ui);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: color var(--dur-1) var(--ease-out);
+  }
+
+  .投稿钮:hover,
+  .投稿钮[aria-expanded='true'] {
+    color: var(--fg);
+  }
+
+  .投稿钮:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /*
+    ⚠️⚠️ 这一条是**关键** ✗（2026-10-18 实测踩坑 ✓）
+    `.投稿板` 用了 `display: flex` ✓ 而 `hidden` 属性只相当于 `display: none` ✗
+    **类选择器的优先级高于 hidden 属性的默认样式** ✗
+    → 结果：弹窗**永远显示** ✗ 关不掉 ✗ 而且一刷新就自动展开 ✗
+    用户原话：「刷新页面，这个浮窗是自动展开的」✓ 就是这个 ✗
+    → 必须显式写一条 `[hidden] { display: none }` ✓ 并加 `!important` 兜底 ✓
+  */
+  .投稿板[hidden] {
+    display: none !important;
+  }
+
+  /*
+    弹窗
+    ⚠️ 用 `position: fixed` **不要** `absolute` + `bottom: 100%` ✗
+       按钮在 296px 高处 ✓ 卡片挂在按钮上方会**顶出屏幕** ✗（渲染实测 ✓）
+    → 直接钉在**视口右侧** ✓ 高度自适应 ✓ 永远不出界 ✓
+  */
+  .投稿板 {
+    position: fixed;
+    right: 16px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+    width: min(360px, 86vw);
+    max-height: min(72vh, 560px);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-float);
+    box-shadow: var(--drawer-shadow);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .投稿板头 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px 10px 16px;
+    border-bottom: 1px solid var(--hairline);
+    flex: none;
+  }
+
+  .投稿板题 {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--fg);
+  }
+
+  .投稿关 {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg-canvas);
+    color: var(--fg-muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .投稿关:hover {
+    color: var(--fg);
+  }
+
+  /* 正文区：可滚 ✓ 里面的排版用全局选择器 ✓ */
+  .投稿板身 {
+    padding: 14px 16px 18px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    font-family: var(--font-ui);
+    font-size: 13.5px;
+    line-height: 1.85;
+    color: var(--fg);
+  }
+
+  .投稿板身 p {
+    margin: 0 0 0.85em;
+  }
+
+  /*
+    代码块（2026-10-18 用户：「这个代码块里面的文本实在是太扁了，很难看，可以换一个字体」）
+    ⚠️ 原来用 `var(--font-mono, monospace)` ✗
+       `--font-mono` 根本没定义 ✗ → 掉到系统的等宽字体 ✗
+       等宽字体又窄又扁 ✓ 汉字和英文挤在一起 ✗ 确实难看 ✗
+    → 改用**站内已有的黑体家族** ✓（`--font-sans` = 思源黑体 ✓）
+      它字面大好认 ✓ 中英文都协调 ✓ 而且**已经在加载** ✓ 不会多下载字体 ✓
+  */
+  .投稿板身 pre {
+    margin: 0 0 0.9em;
+    padding: 11px 13px;
+    border-radius: 8px;
+    background: var(--bg-canvas);
+    overflow-x: auto;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.95;
+    letter-spacing: 0.02em;
+  }
+
+  .投稿板身 code {
+    font-family: var(--font-sans);
+  }
+
+  .投稿板身 p code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-canvas);
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+  }
+
+  .投稿板身 strong {
+    font-weight: 700;
+  }
+
+  /* 移动端：接近全屏 ✓（内容较长 ✗ 小窗看不清 ✓）*/
+  :root[data-device='mobile'] .投稿板 {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: calc(env(safe-area-inset-top, 0px) + 64px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+    width: auto;
+    max-height: none;
+  }
+</style>
+
+<!--
+  ⚠️ 用 `is:inline` ✗ 不让 Astro 打包 ✓
+  原因：普通的 `<script>` 会被 Astro 抽成模块 ✓ 在**列表页**上可能因为
+        island 加载顺序的问题而**没执行** ✗（实测：点什么都没反应 ✗）
+  `is:inline` 直接写进 HTML ✓ 页面一解析就跑 ✓ 最稳 ✓
+-->
+<script is:inline>
+  (function () {
+    function 找组(el) {
+      return el && el.closest ? el.closest('[data-guide]') : null;
+    }
+    function 关(组) {
+      if (!组) return;
+      var 板 = 组.querySelector('[data-guide-panel]');
+      var 钮 = 组.querySelector('[data-guide-open]');
+      if (板) 板.hidden = true;
+      if (钮) 钮.setAttribute('aria-expanded', 'false');
+    }
+    function 开(组) {
+      if (!组) return;
+      var 板 = 组.querySelector('[data-guide-panel]');
+      var 钮 = 组.querySelector('[data-guide-open]');
+      if (板) 板.hidden = false;
+      if (钮) 钮.setAttribute('aria-expanded', 'true');
+    }
+    function 全关() {
+      var 所有 = document.querySelectorAll('[data-guide]');
+      for (var i = 0; i < 所有.length; i++) 关(所有[i]);
+    }
+
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+
+      // ① 点「?」→ 开关
+      var 钮 = t.closest('[data-guide-open]');
+      if (钮) {
+        e.preventDefault();
+        e.stopPropagation();
+        var 组 = 找组(钮);
+        var 板 = 组 && 组.querySelector('[data-guide-panel]');
+        if (板 && 板.hidden) 开(组);
+        else 关(组);
+        return;
+      }
+
+      // ② 点「×」→ 关
+      if (t.closest('[data-guide-close]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        关(找组(t));
+        return;
+      }
+
+      // ③ 点面板内部 → 不动
+      if (t.closest('[data-guide-panel]')) return;
+
+      // ④ 点别处 → 全关
+      全关();
+    }, true);   /* ← 用捕获阶段 ✓ 就算有别的脚本 stopPropagation 也拦不住 ✓ */
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') 全关();
+    });
+  })();
+</script>

@@ -1,0 +1,307 @@
+/*
+  搜索界面（页内搜索 3.9 / 全站搜索 3.10）共用样式
+  ----------------------------------------------------------------------------
+  ⚠️ 从 ReaderUI 的 `is:global` 样式块里抽出来的，**两个页面共用**：
+     · 阅读器（文章页）→ 页内搜索（3.9）
+     · 阅读列表页      → 全站搜索（3.10）
+  用户的硬要求：**两处的界面、触发方式、按钮位置都要一模一样** ——
+  所以样式只能有一份，不能再各写一遍。
+  ⚠️ 结果项是**脚本创建**的，所以这些样式必须是**全局**的（Astro 作用域样式对
+     动态元素无效，这个坑在 3.7 踩过）。独立 .css 文件导入天然就是全局的 ✓
+============================================================================ */
+  /* ══ 页内搜索（阶段 3.9）══════════════════════════════════════════
+     两个区域**同时存在、互不干扰**（用户 2026-10-15 定的形态）：
+       ① 底部搜索框   ② 中央结果浮窗
+     ⚠️ 没有遮罩 —— 这不是模态，阅读区仍然可见可读。
+     ⚠️ 结果项是**脚本创建**的，所以整套样式必须在 `is:global` 里
+        （Astro 作用域样式对动态元素无效，这个坑在 3.7 踩过）。 */
+
+  /* ① 底部搜索框 */
+  .搜索条 {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-drawer);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px calc(env(safe-area-inset-bottom, 0px) + 10px);
+    border-top: 1px solid var(--hairline);
+    background: var(--bg-float);
+    font-family: var(--font-ui);
+  }
+
+  .搜索条[hidden] {
+    display: none;
+  }
+
+  .搜索输入 {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    background: var(--bg-content);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 0.95rem;
+    line-height: 1.3;
+  }
+
+  .搜索输入:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
+
+  .搜索计数 {
+    flex: 0 0 auto;
+    color: var(--fg-dim);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .搜索小钮 {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--fg-dim);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .搜索小钮:hover,
+  .搜索小钮:focus-visible {
+    color: var(--fg);
+    background: var(--toc-hover-bg);
+  }
+
+  /* ② 中央结果浮窗 */
+  .搜索结果 {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    z-index: var(--z-lightbox);
+    width: min(88vw, 560px);
+    max-height: min(62vh, 480px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px;
+    border-radius: 12px;
+    background: var(--bg-float);
+    box-shadow: var(--paper-shadow);
+    font-family: var(--font-ui);
+  }
+
+  .搜索结果[hidden] {
+    display: none;
+  }
+
+  .结果列表 {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .结果行 + .结果行 {
+    margin-top: 2px;
+  }
+
+  .结果项 {
+    display: block;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 0.9rem;
+    line-height: 1.5;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .结果项:hover,
+  .结果项:focus-visible {
+    background: var(--toc-hover-bg);
+  }
+
+  /* 正文里的命中高亮 */
+  .正文 mark[data-搜索] {
+    padding: 0 1px;
+    border-radius: 2px;
+    background: var(--mark-bg);
+    color: var(--mark-fg);
+  }
+
+  /* 当前那一处：再加一圈描边，便于在长文里一眼看到（同样用**主题色** ✓） */
+  .正文 mark[data-搜索][data-当前] {
+    box-shadow: 0 0 0 2px var(--capsule-fg);
+  }
+
+/* ══ 全站搜索模式的「点击拦截层」（用户 2026-10-15 要求 2）══════════════
+
+   用户原话：「点搜索界面外只是收起界面，**注意不要点到下面的书籍之类的，
+   防止额外触发**」。
+
+   为什么必须有它：搜索打开时，底下就是阅读列表的**书籍卡片（整块都是链接）**。
+   只靠"监听 document 点击然后收起"是**拦不住跳转的** —— 那一下点击照样会
+   命中卡片，用户就"点穿"到别的页面去了 ✗
+
+   所以铺一层**完全透明**的覆盖层，专门吃掉这一下点击。
+   它**不压暗画面**，所以看上去仍然"不是模态" ✓ 只是挡住点击而已。
+
+   层级要卡准：
+     · 必须在**页面内容与圆钮之上**（否则拦不住）
+     · 必须在**底部搜索框与结果浮窗之下**（否则它们自己也点不动了）
+   即 `--z-fab`(35) < `--z-drawer`(50) < `--z-lightbox`(60) ✓          */
+.搜索拦截层 {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-fab);
+  background: transparent;
+}
+
+.搜索拦截层[hidden] {
+  display: none;
+}
+
+/* ══ 全站搜索（3.10）结果项的三段排版 ══════════════════════════════════
+   一条结果 = 书名 / 章节名 / 摘录。
+   页内搜索不用这三段（它只有摘录），所以是"加了不碍事"。 */
+.结果书名 {
+  display: block;
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.结果章节 {
+  display: block;
+  margin-top: 1px;
+  color: var(--fg-dim);
+  font-size: 0.85em;
+}
+
+.结果摘录 {
+  display: block;
+  margin-top: 3px;
+  color: var(--fg-dim);
+}
+
+/* Pagefind 生成的摘要自带 <mark> 高亮，颜色跟正文里的命中保持一致 */
+.结果摘录 mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--mark-bg);
+  color: var(--mark-fg);
+}
+
+/*
+  「当前选中」的那一条（↑↓ 选择 / 点过一次）。
+  ⚠️ 竖条用 **--capsule-fg（主题色）**，不是目录那个固定红：
+     用户 2026-10-15 明确要求「这个条在不同主题下应该用主题色，比如其他主题应该变成蓝色」。
+     · 纸白 = 蓝   · 米黄 = 红   · 深色 = 浅蓝
+     （具体色值只在 tokens.css 里定义，见设计规范 §2.5「颜色不许有第二个来源」）
+     （这与 3.9 定的「按钮改蓝、米黄留红」是同一族色，而**目录的当前章仍是固定红**，两者不冲突 ✓）
+*/
+.结果项[data-当前] {
+  background: var(--toc-hover-bg);
+  box-shadow: inset 3px 0 0 var(--capsule-fg);
+}
+
+/* ══ 「关闭」圆叉 ═══════════════════════════════════════════════════════
+   ⚠️ 从 ReaderUI 的**作用域样式**里搬过来的（2026-10-15）。
+   原因：「搜」的叉号是 `SearchUI.astro` 渲染的，而它在阅读页（列表页）也会出现 ——
+        作用域样式只对"该组件模板里的元素"生效，阅读页上**没有** ReaderUI，
+        于是叉号退回 `<button>` 的 UA 默认样式，**出现一个方框** ✗
+        （用户要求"两处界面一样"，所以它必须待在**共用**的样式里。）
+   现在它同时供：搜索条的叉号、以及阅读器「目录」「设置」面板的叉号使用 ✓ */
+.关闭 {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--fg-dim);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out);
+}
+
+.关闭:hover,
+.关闭:focus-visible {
+  color: var(--fg);
+}
+
+.关闭:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/*
+  ══ 移动端：搜索结果改成**整屏浮层**（2026-10-17 用户要求）══════════
+  用户原话：「搜索栏保持在底部，但是浮窗改成整个全屏，方便点击」
+  → 搜索**条**不动 ✓（仍贴底 ✓）
+    搜索**结果**从"居中小窗"改成**铺满整屏** ✓ → 结果行更宽 ✓ 更好点 ✓
+  ⚠️ 底部要给搜索条让出空间 ✗ 否则最后一条被盖住 ✗
+*/
+@media (max-width: 640px) {
+  .搜索结果 {
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    transform: none;
+    width: auto;
+    max-height: none;
+    border-radius: 0;
+    padding: 8px 10px 72px; /* 底部 72px = 搜索条的高度 + 余量 ✓ */
+  }
+}
+
+/*
+  结果浮层右上角的关闭按钮（2026-10-17）
+  为什么要它：全屏之后，底部搜索条上那个小叉在最右侧、很小 ✗
+              用户实测说"没有关闭按钮" ✓ → 在浮层右上角补一个大一点的 ✓
+  44×44 ✓ 手指好点 ✓ 圆底悬停 ✓ 与圆钮的语言一致但更轻 ✓
+*/
+.浮层关 {
+  position: sticky;
+  top: 0;
+  float: right;
+  margin: -4px -4px 4px 8px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-canvas);
+  color: var(--fg-muted);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.浮层关:hover {
+  color: var(--fg);
+  background: var(--toc-hover-bg);
+}
+
+.浮层关:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>地图工具</title>
+<link rel="stylesheet" href="css/页面.css" />
+<script>
+  /* 嵌入站点 /tools/map/ 时：显示返回键、隐藏独立版标题，并停用诊断按钮 */
+  try {
+    if (/\/tools\/map(?:\/|$)/.test(location.pathname)) {
+      document.documentElement.dataset.嵌站 = '1';
+      document.title = '我的地球';
+    }
+  } catch (e) {}
+</script>
+<script>
+  /* 首次绘制前应用配色，避免刷新时闪一下默认色；存储键与站点共用 awuwa.theme */
+  try {
+    var 主题 = localStorage.getItem('awuwa.theme');
+    if (主题 !== 'paper' && 主题 !== 'sepia' && 主题 !== 'dark' && 主题 !== 'auto') 主题 = 'sepia';
+    document.documentElement.dataset.theme = 主题;
+  } catch (e) {
+    document.documentElement.dataset.theme = 'sepia';
+  }
+</script>
+</head>
+<body>
+<header class="条">
+  <a class="返回键" id="站点返回" href="/tools/">
+    <span class="箭头" aria-hidden="true">←</span>
+    <span>小工具</span>
+  </a>
+  <strong class="标" id="站点标题" title="地图工具">地图工具</strong>
+  <span class="隔"></span>
+  <label class="参">投影<select id="投影" class="选"></select></label>
+  <span class="隔"></span>
+  <label class="参" id="经度参">经度<input id="经度" type="number" value="0" step="0.1" /></label>
+  <label class="参" id="纬度参">纬度<input id="纬度" type="number" value="0" step="0.1" /></label>
+  <label class="参">跨度<input id="角径" type="number" value="8" step="0.1" min="0.01" /><span class="单">°</span></label>
+  <label class="参">旋转<input id="旋转" type="number" value="0" step="1" /><span class="单">°</span></label>
+  <label class="参">弯曲<input id="弯曲" type="number" value="0" step="1" min="-360" max="360" /><span class="单">°</span></label>
+  <label class="参" id="吸附参">吸附<span id="吸附" class="单">2px</span></label>
+  <label class="参" id="缩放参">缩放<input id="倍率" type="number" value="1" step="0.05" min="0.05" /></label>
+</header>
+
+<main class="舞台">
+  <canvas id="底图"></canvas>
+  <canvas id="画布"></canvas>
+  <canvas id="套索画布" aria-hidden="true"></canvas>
+  <div class="空态" id="空态">点右下角「+」载入轮廓或底图 · 空白处拖动平移 · 滚轮缩放</div>
+  <div id="测距浮窗" class="测距浮窗" role="status" aria-live="polite" hidden>
+    <span class="测距名">距离</span><b id="测距值">—</b>
+  </div>
+</main>
+
+<footer class="诊断" id="诊断">
+  <span>等待载入…</span>
+</footer>
+
+  <button id="绘图钮" class="加号 画笔钮" type="button" title="绘图工具" aria-controls="绘图面板" aria-expanded="false">
+    <svg class="十字 铅笔" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4.5 19.5l4-1L19 8l-3-3L5.5 15.5l-1 4Z" />
+      <path d="M14.5 6.5l3 3" />
+    </svg>
+  </button>
+
+  <aside id="绘图面板" class="绘图面板" role="dialog" aria-label="绘图工具" hidden>
+  <button class="绘具" type="button" data-工具="选择" data-提示="选择 / 移动" aria-label="选择与移动" aria-pressed="true">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l12 7.5-5 1.3 2.7 5.2-2.4 1.2-2.7-5.2L6 18V4Z" /></svg>
+  </button>
+  <button class="绘具" type="button" data-工具="顶点" data-提示="拖动顶点（放大到 10 倍才显示点）" aria-label="拖动顶点" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /><circle cx="12" cy="12" r="1.3" /></svg>
+  </button>
+  <button class="绘具" type="button" data-工具="线" data-提示="选择一条线（点中高亮）" aria-label="选择线" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5" /><circle cx="5" cy="19" r="1.6" /><circle cx="19" cy="5" r="1.6" /></svg>
+  </button>
+  <button class="绘具" type="button" data-工具="面" data-提示="面（F/Shift+F）：点击选面，拖动套索多选，Ctrl 叠加" aria-label="面工具" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l8.1 5.9-3.1 9.5H7l-3.1-9.5L12 3.6Z" /></svg>
+  </button>
+  <button class="绘具" type="button" data-工具="绘制" data-提示="绘制（≥10 倍显示点，右键收尾/删点/断边）" aria-label="绘制工具" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5l3.6-.8L19 8.3l-3.3-3.3L4.3 16.4 4 20.5Z" /><path d="M14.2 6.4l3.3 3.3" /><path d="M3 22c3 .2 5.5-1 7-3" /></svg>
+  </button>
+  <button class="绘具" type="button" data-工具="擦除" data-提示="橡皮（[ ] 调大小，左键拖动擦除）" aria-label="橡皮工具" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 15.2l7.4-7.4 6.6 6.6-5.6 5.6H8.6l-3.8-3.8v-1Z" /><path d="M11.5 7.1l6.6 6.6" /><path d="M4 21h16" /></svg>
+  </button>
+  <button class="绘具" type="button" data-工具="地点" data-提示="地点（X）：点画布新建地名" aria-label="地点工具" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 21.2s7-6.3 7-12.2a7 7 0 1 0-14 0c0 5.9 7 12.2 7 12.2Z" />
+      <circle cx="12" cy="9" r="2.4" />
+    </svg>
+  </button>
+  <button class="绘具" type="button" data-工具="测距" data-提示="测距（R）：左键打点，右键清除" aria-label="测距工具" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3.8 14.7L14.7 3.8l5.5 5.5L9.3 20.2l-5.5-5.5Z" />
+      <path d="M7.3 14.3l2 2M9.9 11.7l2 2M12.5 9.1l2 2M15.1 6.5l2 2" />
+    </svg>
+  </button>
+</aside>
+
+
+<button id="图层钮" class="加号 顶上" type="button" title="图层" aria-controls="图层面板" aria-expanded="false">
+  <svg class="十字 三横" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+</button>
+
+<aside id="图层面板" class="图层面板" role="dialog" aria-label="图层" hidden>
+
+  <div class="层具">
+    <button id="层新建" class="图标钮" type="button" data-提示="新建图层" aria-label="新建图层">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+    </button>
+    <button id="层新建组" class="图标钮" type="button" data-提示="新建图层组" aria-label="新建图层组">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="5" width="12" height="12" rx="2" />
+        <path d="M18 14v6M15 17h6" />
+      </svg>
+    </button>
+    <button id="洋葱皮" class="图标钮 开关" type="button" aria-pressed="false" data-提示="洋葱皮（其余图层半透明）" aria-label="洋葱皮">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 20.4c-3.9 0-6.6-2.5-6.6-6 0-4 3-7.6 6.6-7.6s6.6 3.6 6.6 7.6c0 3.5-2.7 6-6.6 6Z" />
+        <path d="M12 6.8c.3-1.9 1.2-3.2 2.7-4M12 6.8c-.2-1.7-1-3-2.3-3.8" />
+        <path d="M9.3 11.6c.6 2.4.6 5.4-1 7.8M14.7 11.6c-.6 2.4-.6 5.4 1 7.8" />
+      </svg>
+    </button>
+    <button id="层搜索" class="图标钮" type="button" data-提示="搜索图层、底图或分组" aria-label="搜索图层、底图或分组">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10.5" cy="10.5" r="5.5" />
+        <path d="m15 15 4.5 4.5" />
+      </svg>
+    </button>
+    <label id="层搜索行" class="层搜索行" hidden>
+      <input id="层搜索框" type="search" maxlength="80" autocomplete="off" spellcheck="false" placeholder="搜索图层、底图或分组" aria-label="搜索图层、底图或分组" />
+    </label>
+  </div>
+
+  <div id="层列表" class="层列表" role="listbox" aria-label="图层列表"></div>
+
+  <div class="层调">
+    <div class="层滑行">
+      <span class="层滑名">不透明</span>
+      <input id="透视滑" class="滑" type="range" min="0" max="100" value="100" />
+      <b id="透视值">100%</b>
+    </div>
+    <div class="层滑行">
+      <span class="层滑名">明度</span>
+      <input id="明度滑" class="滑" type="range" min="30" max="160" value="100" />
+      <b id="明度值">100%</b>
+    </div>
+  </div>
+
+  <div id="层右键" class="层右键" hidden>
+    <button type="button" data-层做="向下合并">向下合并</button>
+    <button type="button" data-层做="再制">再制</button>
+    <button type="button" data-层做="归零">归零化</button>
+    <button type="button" data-层做="导出geojson">导出此层 geojson</button>
+    <button type="button" data-层做="导出png">导出此层 PNG…</button>
+    <button type="button" data-层做="删除">删除</button>
+  </div>
+
+  <div id="组右键" class="层右键 组右键" hidden>
+    <button type="button" data-组做="解散">解散</button>
+    <button type="button" data-组做="全部删除">全部删除</button>
+    <button type="button" data-组做="向下合并">向下合并</button>
+  </div>
+</aside>
+
+<div id="网页弹窗" class="网页弹窗" hidden>
+  <form id="网页弹窗框" class="网页弹窗框" role="dialog" aria-modal="true" aria-labelledby="网页弹窗题" aria-describedby="网页弹窗文">
+    <div id="网页弹窗题" class="网页弹窗题"></div>
+    <div id="网页弹窗文" class="网页弹窗文"></div>
+    <label id="网页弹窗输入行" class="网页弹窗输入行" hidden>
+      <span class="网页弹窗输入名">名称</span>
+      <input id="网页弹窗输入" class="网页弹窗输入" type="text" autocomplete="off" spellcheck="false" />
+    </label>
+    <div id="网页弹窗字号行" class="网页弹窗字号行" hidden>
+      <span class="网页弹窗输入名">文字大小</span>
+      <div id="网页弹窗字号" class="网页弹窗字号" role="radiogroup" aria-label="文字大小">
+        <button type="button" data-字="小" aria-pressed="false">小</button>
+        <button type="button" data-字="中" aria-pressed="true">中</button>
+        <button type="button" data-字="大" aria-pressed="false">大</button>
+      </div>
+    </div>
+    <div class="网页弹窗钮行">
+      <button id="网页弹窗取消" class="网页弹窗钮" type="button">取消</button>
+      <button id="网页弹窗确定" class="网页弹窗钮 主" type="submit">确定</button>
+    </div>
+  </form>
+</div>
+
+<button id="加号" class="加号" type="button" title="导入 / 导出" aria-haspopup="dialog" aria-expanded="false">
+  <svg class="十字" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+</button>
+
+<div id="浮窗" class="浮窗" role="menu" aria-label="导入与导出" hidden>
+  <div class="浮窗首">
+    <strong class="浮窗题">导入 / 导出</strong>
+    <button id="浮窗关" class="浮窗关" type="button" aria-label="关闭">×</button>
+  </div>
+
+  <div class="菜单">
+    <label class="菜单项">导入工作包<input type="file" id="工作文件" accept=".json,application/json" hidden /></label>
+    <label class="菜单项">导入 geojson<input type="file" id="文件" accept=".geojson,.json" multiple hidden /></label>
+    <label class="菜单项">导入图片<input type="file" id="图片文件" accept="image/*" multiple hidden /></label>
+
+    <div class="菜单项 有子">
+      <span class="菜单名">内置示例</span>
+      <span class="菜单箭头" aria-hidden="true">›</span>
+      <div class="子菜单" role="menu">
+        <button class="菜单项" type="button" data-样例="样例/轮廓-阿拉法瑞亚.geojson">阿拉法瑞亚</button>
+        <button class="菜单项" type="button" data-样例="样例/轮廓-埃兰多.geojson">埃兰多</button>
+        <button class="菜单项" type="button" data-样例="样例/轮廓-噶腊洲（主）.geojson">噶腊洲</button>
+        <button class="菜单项" type="button" data-底图="样例/世界-等距.png">背景示例</button>
+      </div>
+    </div>
+
+    <label class="菜单项">导入背景图<input type="file" id="底图文件" accept="image/*" multiple hidden /></label>
+    <button class="菜单项" id="底图清除" type="button">移除背景图</button>
+    <button class="菜单项" id="导出工作" type="button">导出工作包（含底图）</button>
+    <button class="菜单项" id="导出geojson" type="button">导出 geojson</button>
+    <button class="菜单项" id="导出PNG钮" type="button">导出 PNG…</button>
+    <button class="菜单项" id="导出选中PNG钮" type="button">导出选中图层 PNG…</button>
+    <button class="菜单项 危险项" id="清除画布" type="button">清除画布</button>
+  </div>
+</div>
+
+<aside id="PNG面板" class="浮窗 PNG面板" role="dialog" aria-label="导出 PNG" hidden>
+  <div class="浮窗首">
+    <strong id="PNG题" class="浮窗题">导出 PNG</strong>
+    <button id="PNG关" class="浮窗关" type="button" aria-label="关闭">×</button>
+  </div>
+  <div class="PNG体">
+    <div class="PNG预览框"><canvas id="PNG预览" class="PNG预览" aria-label="导出预览"></canvas></div>
+    <label class="PNG行"><span>宽度</span><input id="PNG宽" type="number" min="256" max="16384" step="1" value="4096" /> <em>px</em></label>
+    <label class="PNG行"><span>线宽</span><input id="PNG线宽" type="number" min="0" max="100" step="0.1" value="4" /> <em>px</em></label>
+    <button id="PNG导出" class="PNG主" type="button">导出 PNG</button>
+  </div>
+</aside>
+
+<button id="帮助钮" class="加号 帮助浮钮" type="button" title="帮助与快捷键" aria-label="帮助与快捷键" aria-haspopup="dialog" aria-expanded="false">
+  <span class="问号字" aria-hidden="true">?</span>
+</button>
+
+<button id="色钮" class="加号 色钮" type="button" title="配色" aria-label="配色" aria-haspopup="true" aria-expanded="false">
+  <svg class="十字 调色板图" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.9 1.9-1.9h1.7A3.5 3.5 0 0 0 20 11c0-4.4-3.6-8-8-8Z" />
+    <circle cx="7.6" cy="10.2" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="10.4" cy="6.9" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="14.7" cy="6.6" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="17.4" cy="9.6" r="1.05" fill="currentColor" stroke="none" />
+    <circle cx="8.3" cy="14.4" r="1.05" fill="currentColor" stroke="none" />
+  </svg>
+</button>
+
+<button id="设置钮" class="加号 设置钮" type="button" title="全局设定" aria-label="全局设定" aria-haspopup="dialog" aria-expanded="false">
+  <svg class="十字 地球图" viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M3.5 12h17" />
+    <path d="M12 3.5c2.2 2.3 3.3 5.2 3.3 8.5s-1.1 6.2-3.3 8.5c-2.2-2.3-3.3-5.2-3.3-8.5S9.8 5.8 12 3.5Z" />
+    <path d="M5.2 7.4c1.9 1.3 4.2 2 6.8 2s4.9-.7 6.8-2M5.2 16.6c1.9-1.3 4.2-2 6.8-2s4.9.7 6.8 2" />
+  </svg>
+</button>
+
+<div id="配色浮窗" class="配色浮窗" role="radiogroup" aria-label="配色" hidden>
+  <label class="配色项"><input type="radio" name="地图配色" value="paper" /><span class="配色名">纸白</span></label>
+  <label class="配色项"><input type="radio" name="地图配色" value="sepia" /><span class="配色名">米黄护眼</span></label>
+  <label class="配色项"><input type="radio" name="地图配色" value="dark" /><span class="配色名">深色</span></label>
+  <label class="配色项"><input type="radio" name="地图配色" value="auto" /><span class="配色名">跟随系统</span></label>
+</div>
+
+<div id="调色板" class="调色板" role="dialog" aria-label="改变线的颜色" hidden>
+  <div class="色头">
+    <strong id="色题">线的颜色</strong>
+    <label id="面名行" class="面名行" hidden>
+      <span id="面名标签">面：</span>
+      <input id="面名" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="面名" />
+    </label>
+    <button id="色关" class="浮窗关" type="button" aria-label="关闭">×</button>
+  </div>
+  <canvas id="色盘" width="248" height="248" aria-label="色相环与明度三角"></canvas>
+  <div class="色值行">
+    <label>HTML 颜色<input id="色值" type="text" maxlength="7" spellcheck="false" /></label>
+  </div>
+  <div class="色比">
+    <div class="色比项"><span>当前</span><i id="色新" class="色块"></i></div>
+    <div class="色比项"><span>旧的</span><i id="色旧" class="色块"></i></div>
+  </div>
+  <div class="色记" id="色记" aria-label="记忆色"></div>
+  <div class="色脚">
+    <button id="色存" type="button" title="把当前颜色存入记忆色">＋ 记忆</button>
+    <span class="色垫"></span>
+    <button id="色消" type="button">取消</button>
+    <button id="色定" type="button" class="主">确定</button>
+  </div>
+</div>
+
+<div id="帮助浮窗" class="帮助浮窗" hidden>
+  <div class="帮助框" role="dialog" aria-modal="true" aria-labelledby="帮助题" tabindex="-1">
+    <div class="帮助头">
+      <strong id="帮助题" class="帮助题">帮助 · 快捷键</strong>
+      <button id="帮助关" class="浮窗关" type="button" aria-label="关闭">×</button>
+    </div>
+    <div id="帮助列表" class="帮助列表"></div>
+    <div class="帮助脚">
+      <span id="帮助状态" class="帮助状态" aria-live="polite"></span>
+      <button id="帮助重置" class="帮助动作钮" type="button">恢复默认</button>
+      <button id="帮助取消" class="帮助动作钮" type="button">取消</button>
+      <button id="帮助确定" class="帮助动作钮 主" type="button">确认</button>
+    </div>
+  </div>
+</div>
+
+<div id="设置浮窗" class="设置浮窗" hidden>
+  <div class="设置框" role="dialog" aria-modal="true" aria-labelledby="设置题" tabindex="-1">
+    <div class="设置头">
+      <strong id="设置题" class="设置题">全局设定</strong>
+      <button id="设置关" class="浮窗关" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="设置体">
+      <div class="设置区">
+        <label class="设置行">
+          <span>半径</span>
+          <span class="设置输入组"><input id="设置半径" type="number" min="1" step="1" inputmode="decimal" /><em>km</em></span>
+        </label>
+      </div>
+      <div class="设置区">
+        <label class="设置行">
+          <span>字体大小</span>
+          <span class="设置输入组"><input id="设置字号" type="number" min="0.25" max="4" step="0.05" inputmode="decimal" /><em>×</em></span>
+        </label>
+        <label class="设置行">
+          <span>经纬网</span>
+          <span class="设置输入组">
+            <select id="设置网层">
+              <option value="底">最下层</option>
+              <option value="顶">最上层</option>
+              <option value="关">不显示</option>
+            </select>
+          </span>
+        </label>
+      </div>
+      <div class="设置区">
+        <div class="设置组题">显示数值</div>
+        <div id="设置显示" class="设置网格">
+          <label class="设置勾"><input type="checkbox" data-数值="对象中心位置" checked /><span>对象中心位置</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="缩放倍率" checked /><span>缩放倍率</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="顶点数" checked /><span>顶点数</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="环数" checked /><span>环数</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="开放折线数" checked /><span>开放折线数</span></label>
+          <label class="设置勾" title="绘制时留下的孤立点、地点工具用的大号地名点"><input type="checkbox" data-数值="注记点数" checked /><span>注记点数</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="地点数" checked /><span>地点数</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="面积" checked /><span>面积</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="吸附" checked /><span>吸附</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="视图中心" checked /><span>视图中心</span></label>
+          <label class="设置勾"><input type="checkbox" data-数值="指针位置" checked /><span>指针位置</span></label>
+        </div>
+      </div>
+      <div class="设置区">
+        <label class="设置行">
+          <span>吸附</span>
+          <span class="设置输入组"><input id="设置吸附" type="number" min="0.5" max="50" step="0.5" inputmode="decimal" /><em>px</em></span>
+        </label>
+      </div>
+    </div>
+    <div class="设置脚">
+      <span id="设置状态" class="设置状态" aria-live="polite"></span>
+      <button id="设置完成" class="设置动作钮 主" type="button">完成</button>
+    </div>
+  </div>
+</div>
+
+<div id="提示" class="提示" role="tooltip" hidden></div>
+
+<script src="vendor/d3-array.min.js"></script>
+<script src="vendor/d3-geo.min.js"></script>
+<script src="vendor/d3-geo-projection.min.js"></script>
+<script src="js/核心.js"></script>
+<script src="js/底图.js"></script>
+<script src="js/矢量.js"></script>
+  <script src="js/图片.js"></script>
+  <script src="js/面.js"></script>
+<script src="js/找面.js"></script>
+<script src="js/页面.js"></script>
+</body>
+</html>

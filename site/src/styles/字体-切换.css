@@ -1,0 +1,16 @@
+/*
+  切换字体（2026-10-18）
+  `<html data-font="song|hei">` → 换 --font-body / --font-title ✓
+  ⚠️ 这两个变量由 tokens.css 定义 ✓ 这里只做**覆盖** ✗ 不改定义 ✓
+  · 宋体 = var(--font-serif) ✓ 默认 ✓
+  · 黑体 = var(--font-sans) ✓
+*/
+:root[data-font='hei'] {
+  --font-body: var(--font-sans);
+  --font-title: var(--font-sans);
+}
+
+:root[data-font='song'] {
+  --font-body: var(--font-serif);
+  --font-title: var(--font-serif);
+}

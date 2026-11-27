@@ -1,0 +1,234 @@
+---
+/**
+ * RSS 订阅按钮（2026-10-17 用户要求）
+ *
+ * 位置：阅读列表页「阅读」两个字的**右下角** ✓
+ * 风格：**与阅读器圆钮同款** ✓ —— 正圆、细边、半透明底、同一个前景色 ✓
+ *       只是尺寸小一档（26px ✓ 不是 44px ✓ 因为它是附属信息不是主要操作）
+ * 交互：点开 → 显示**完整订阅地址** ✓ + 「复制」 ✓ + 「打开源文件」 ✓
+ *
+ * ⚠️ 复制用 `navigator.clipboard` ✗ 但它在 **非 HTTPS** 下不可用 ✗
+ *    （局域网调试时就是这样 ✓）→ 必须有 `execCommand` 兜底 ✓
+ */
+
+const 地址 = 'https://www.awuwa.fun/rss.xml';
+---
+
+<span class="rss">
+  <button
+    class="rss钮"
+    type="button"
+    aria-label="RSS 订阅"
+    aria-expanded="false"
+    title="RSS 订阅"
+    data-rss-开关
+  >
+    {/* RSS 图标：一个点 + 两道弧 ✓ 用 currentColor ✓ 跟按钮前景色一致 */}
+    <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+      <circle cx="6" cy="18" r="2.2" fill="currentColor"></circle>
+      <path
+        d="M4 11a9 9 0 0 1 9 9"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"></path>
+      <path
+        d="M4 4a16 16 0 0 1 16 16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"></path>
+    </svg>
+  </button>
+
+  <div class="rss板" data-rss-板 hidden>
+    <p class="rss题">RSS 订阅</p>
+    <p class="rss说">把这个地址加进 Feedly / Inoreader / Thunderbird，有新文章会自动收到。</p>
+    <code class="rss址" data-rss-址>{地址}</code>
+    <div class="rss行">
+      <button class="rss按" type="button" data-rss-复制>复制地址</button>
+      {/*
+        ⚠️ 用 `download` 属性**强制下载** ✓ 而不是 `target="_blank"` 打开 ✗
+        （用户 2026-10-17：「'打开源文件'这个说法不太妥当，应该是'下载源文件'，
+          点击之后是直接下载的」✓）
+        `download` 只对**同源**有效 ✓ 本站的 /rss.xml 正好同源 ✓
+        给了文件名 `awuwa-rss.xml` ✓ 下载下来就是它 ✓ 不会是一串乱码 ✓
+      */}
+      <a class="rss按" href="/rss.xml" download="awuwa-rss.xml">下载源文件</a>
+    </div>
+  </div>
+</span>
+
+<style>
+  .rss {
+    /* 贴着「阅读」二字的右下角 ✓ */
+    position: relative;
+    display: inline-block;
+    margin-left: 10px;
+    vertical-align: -2px;
+  }
+
+  /*
+    ⚠️ 2026-10-17 用户指正：圆钮是「操控阅读器」的控件，
+       RSS 只是一个没多少功能的图标 ✗ → **不需要圆按钮，扁平简约就好** ✓
+    所以这里是**扁平图标**：无底、无边、无阴影 ✓ 只有字形本身 ✓
+      颜色用 `--fg-muted` ✓（与正文的次要信息同一档 ✓）
+      悬停 / 打开时才提到 `--fg` ✓ 有反馈但不抢戏 ✓
+  */
+  .rss钮 {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-muted);
+    line-height: 0;
+    cursor: pointer;
+    transition: color var(--dur-1) var(--ease-out);
+  }
+
+  .rss钮:hover,
+  .rss钮[aria-expanded='true'] {
+    color: var(--fg);
+  }
+
+  .rss钮:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* ── 弹出的卡片：与目录抽屉同一套「浮层」语言 ✓ ── */
+  .rss板 {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 8px);
+    z-index: var(--z-panel);
+    width: min(320px, 80vw);
+
+    padding: 14px 16px;
+    background: var(--bg-float);
+    box-shadow: var(--drawer-shadow);
+    border-radius: 10px;
+  }
+
+  .rss题 {
+    margin: 0 0 6px;
+    font-family: var(--font-title);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--fg);
+  }
+
+  .rss说 {
+    margin: 0 0 10px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--fg-muted);
+  }
+
+  .rss址 {
+    display: block;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    border-radius: 6px;
+    background: var(--bg-canvas);
+    font-family: var(--font-mono, monospace);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--fg);
+    word-break: break-all;
+    user-select: all;
+  }
+
+  .rss行 {
+    display: flex;
+    gap: 8px;
+  }
+
+  .rss按 {
+    flex: 1;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--hairline);
+    background: var(--bg-content);
+    color: var(--fg);
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .rss按:hover {
+    border-color: var(--capsule-fg);
+    color: var(--capsule-fg);
+  }
+</style>
+
+<script>
+  /*
+    ⚠️ 复制在**非 HTTPS** 下没有 `navigator.clipboard` ✗（局域网调试必然遇到 ✓）
+    → 先试新 API ✓ 失败再退回 `execCommand('copy')` ✓ 两者都不行就给用户看地址 ✓
+  */
+  function 复制文字(文字: string): Promise<boolean> {
+    if (navigator.clipboard?.writeText) {
+      return navigator.clipboard
+        .writeText(文字)
+        .then(() => true)
+        .catch(() => false);
+    }
+    try {
+      const 框 = document.createElement('textarea');
+      框.value = 文字;
+      框.setAttribute('readonly', '');
+      框.style.position = 'fixed';
+      框.style.left = '-9999px';
+      document.body.appendChild(框);
+      框.select();
+      const 成 = document.execCommand('copy');
+      document.body.removeChild(框);
+      return Promise.resolve(成);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+
+  for (const 组 of document.querySelectorAll<HTMLElement>('.rss')) {
+    const 开关 = 组.querySelector<HTMLButtonElement>('[data-rss-开关]');
+    const 板 = 组.querySelector<HTMLElement>('[data-rss-板]');
+    const 址 = 组.querySelector<HTMLElement>('[data-rss-址]');
+    const 复 = 组.querySelector<HTMLButtonElement>('[data-rss-复制]');
+    if (!开关 || !板) continue;
+
+    const 关 = () => {
+      板.hidden = true;
+      开关.setAttribute('aria-expanded', 'false');
+    };
+
+    开关.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (板.hidden) {
+        板.hidden = false;
+        开关.setAttribute('aria-expanded', 'true');
+      } else {
+        关();
+      }
+    });
+
+    // 点外面 / 按 Esc 都关掉 ✓（与「色」浮窗同一套习惯 ✓）
+    document.addEventListener('click', (e) => {
+      if (!(e.target instanceof Element) || !e.target.closest('.rss')) 关();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') 关();
+    });
+
+    复?.addEventListener('click', () => {
+      const 文字 = (址?.textContent ?? '').trim();
+      void 复制文字(文字).then((成) => {
+        复.textContent = 成 ? '已复制 ✓' : '复制失败，请手动选中';
+        window.setTimeout(() => {
+          复.textContent = '复制地址';
+        }, 1800);
+      });
+    });
+  }
+</script>

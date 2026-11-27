@@ -1,0 +1,86 @@
+---
+// 首页的胶囊按钮（需求 R4~R6、R9b）
+//
+// 三种形态：
+//  · 外链（Wiki）→ 新标签打开，带 rel="noopener noreferrer"
+//  · 站内（阅读）→ 普通链接
+//  · 禁用（预留入口）→ **渲染成 <span> 而不是 <a>**：
+//      这样它既不可聚焦、也不会被键盘/读屏当成可点入口；
+//      再配 aria-disabled 与 cursor: not-allowed，
+//      鼠标用户也能立刻明白「这里暂时没有东西」。
+//    ⚠️ 用户明确要求：**不加任何提示文字**，只用灰色区分。
+interface Props {
+  href?: string;
+  /** 外链：新标签打开 */
+  external?: boolean;
+  /** 禁用态（预留入口） */
+  disabled?: boolean;
+}
+
+const { href = '#', external = false, disabled = false } = Astro.props;
+---
+
+{
+  disabled ? (
+    <span class="capsule capsule--disabled" aria-disabled="true">
+      <slot />
+    </span>
+  ) : (
+    <a
+      class="capsule"
+      href={href}
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noopener noreferrer' : undefined}
+    >
+      <slot />
+    </a>
+  )
+}
+
+<style>
+  .capsule {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /*
+      宽度由使用方通过 --capsule-w 传入（首页按「三按钮总宽 = 风扇宽 × 1.06」算出来），
+      这样宽度不再由文字长度决定：三枚等宽、且总宽严格大于风扇。
+      高度与字号仍在这里定（都是用户看过实际效果后逐步放大的）：
+        初版 44/28/15 → "太瘦" 42/40/15 → "太小" 46/44/16 → 本轮 48/—/17
+    */
+    width: var(--capsule-w, auto);
+    min-height: 48px;
+    padding: 0 20px;
+    font-size: 17px;
+    white-space: nowrap;
+    font-family: var(--font-ui);
+    line-height: 1;
+    border-radius: 999px;
+    background: var(--capsule-bg);
+    border: 1px solid var(--capsule-stroke);
+    color: var(--capsule-fg);
+    text-decoration: none;
+    cursor: pointer;
+    /* 极克制的过渡：只动底色，不做位移/放大（避免"控件味"） */
+    transition: background-color 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  .capsule:hover {
+    background: var(--capsule-bg-hover);
+  }
+
+  /* 禁用态：预留入口 —— 灰色区分，无任何提示文字 */
+  .capsule--disabled {
+    background: var(--disabled-bg);
+    border-color: var(--disabled-stroke);
+    color: var(--disabled-fg);
+    cursor: not-allowed;
+  }
+
+  @media (max-width: 640px) {
+    .capsule {
+      /* 手机：字号略收（宽度由首页的 --capsule-w: 100% 决定，竖排近乎通栏） */
+      font-size: 16px;
+    }
+  }
+</style>

@@ -1,0 +1,238 @@
+---
+/**
+ * 图片灯箱（阶段 3.12）
+ * ============================================================================
+ *
+ * 需求 R26：「点击放大、可关闭；桌面支持点击背景关闭」
+ * 设计规范 §6.4 的行为表。
+ *
+ * ── 用户 2026-10-16 定的最终形态（原话）──────────────────────────────
+ *   「首先我们现在正在构建的是**桌面端**，移动端暂时不考虑。在这种情况下，
+ *    我希望使用**鼠标滚轮放大缩小**，放大缩小的**锚点就在鼠标当前的位置**
+ *    （鼠标必须放在图片上）。
+ *    多图时应当使用**键盘切换**。打开时**锁住页面滚动**。
+ *    竖排时**按原图方向显示**（本来在文段中也是按照原方向显示的，这里不变）。」
+ *
+ * 于是缩放**不做双指**（那是移动端的事）→ 这一项最大的一块工作量没有了 ✓
+ *
+ * ── 与四种阅读形态的关系 ──────────────────────────────────────────────
+ * 灯箱是 `position: fixed`、挂在竖排流**之外**，所以图片天然**按原方向显示** ✓
+ * 不需要任何额外处理 —— 这正是用户说的「这里不变」✓
+ *
+ * ── 滚轮为什么要用「window 捕获阶段」拦截 ─────────────────────────────
+ * 阅读器的滚轮处理器挂在 `document` 上（`[...slug].astro`），
+ * 而灯箱打开时滚轮必须**只**用于缩放、不能带动阅读区。
+ * 在 `window` 的**捕获阶段**监听会在所有其他监听器**之前**拿到事件 ✓
+ * 再 `preventDefault + stopPropagation`，别人就都看不到这一下滚轮了 ✓
+ * （灯箱关着时这个监听立刻 return，零干扰 ✓）
+ */
+---
+
+<div
+  class="灯箱"
+  data-lightbox
+  role="dialog"
+  aria-modal="true"
+  aria-label="图片查看"
+  hidden
+>
+  <div class="灯箱舞台" data-lightbox-stage>
+    <img class="灯箱图" data-lightbox-img alt="" />
+  </div>
+
+  <div class="灯箱计数" data-lightbox-count aria-live="polite"></div>
+
+  <!--
+    C 方案：**浏览器兜底**（用户 2026-10-16 选）。
+    我们自己的灯箱再怎么做，也追不上浏览器自带查看器的能力
+    （捏合缩放、保存、分享、放大镜…）。所以留一个出口：
+    点它就**在新标签打开原图**，交给浏览器去显示 ✓
+    这也是「没有滚轮、也不是触摸屏」的桌面用户最后那条路 ✓
+  -->
+  <a
+    class="灯箱原图"
+    data-lightbox-original
+    href="#"
+    target="_blank"
+    rel="noopener noreferrer"
+    aria-label="在新标签打开原图"
+  >
+    原图 <span aria-hidden="true">↗</span>
+  </a>
+
+  <button type="button" class="灯箱关" data-lightbox-close aria-label="关闭（Esc）">
+    <span aria-hidden="true">×</span>
+  </button>
+
+  <p class="灯箱提示" data-lightbox-hint>
+    滚轮或双指缩放 · 拖动平移 · <kbd>←</kbd> <kbd>→</kbd> 切换 · 双击复位 · <kbd>Esc</kbd> 关闭
+  </p>
+</div>
+
+<style is:global>
+  /* ⚠️ 用 is:global：图与计数都是脚本控制的，而且它要覆盖在 reading 流之外 */
+  .灯箱 {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-lightbox);
+    /* 几乎不透明的遮罩（三套主题各有自己的值，见 tokens.css） */
+    background: var(--lightbox-backdrop);
+
+    /* 舞台铺满，图片用 transform 自己定位 */
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
+
+  /* ⚠️ `display: grid` 之类会盖掉 hidden 的 UA 样式（这个坑在 3.1、3.9 都踩过） */
+  .灯箱[hidden] {
+    display: none;
+  }
+
+  .灯箱[data-显示='1'] {
+    opacity: 1;
+  }
+
+  .灯箱[data-拖拽='1'] {
+    cursor: grabbing;
+  }
+
+  .灯箱舞台 {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  .灯箱图 {
+    position: absolute;
+    left: 0;
+    top: 0;
+    /* 用 translate + scale 自己算锚点，所以原点固定在左上角 */
+    transform-origin: 0 0;
+    will-change: transform;
+    max-width: none;
+    max-height: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    /* 加载完成前先藏一下，避免"啪"地跳出来 */
+    opacity: 0;
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+
+  .灯箱图[data-就绪='1'] {
+    opacity: 1;
+  }
+
+  .灯箱原图 {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 24px);
+    right: 76px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: var(--bg-float);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+
+  .灯箱原图:hover,
+  .灯箱原图:focus-visible {
+    opacity: 0.72;
+  }
+
+  .灯箱原图:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .灯箱关 {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 16px);
+    right: 16px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg-float);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+    transition: opacity var(--dur-1) var(--ease-out);
+  }
+
+  .灯箱关:hover,
+  .灯箱关:focus-visible {
+    opacity: 0.72;
+  }
+
+  .灯箱关:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .灯箱计数 {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 22px);
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--bg-float);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+
+  .灯箱计数:empty {
+    display: none;
+  }
+
+  .灯箱提示 {
+    position: absolute;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: var(--bg-float);
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.8rem;
+    white-space: nowrap;
+    pointer-events: none;
+    /* 不抢戏：鼠标一动就淡出（见脚本） */
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
+
+  .灯箱提示[data-淡='1'] {
+    opacity: 0;
+  }
+
+  .灯箱提示 kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--fab-stroke);
+    border-radius: 4px;
+    font-family: var(--font-code);
+    font-size: 0.9em;
+  }
+
+  /* 正文里的图片：告诉访客"可以点" */
+  .正文 img {
+    cursor: zoom-in;
+  }
+</style>

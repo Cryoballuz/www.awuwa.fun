@@ -1,0 +1,1423 @@
+---
+/**
+ * 「字」排版面板的内容（阶段 3.2）
+ *
+ * 控件清单来自用户 2026-10-15 给的 Kasymas 参考图（见 docs/06 §7.1），
+ * 并做了网页版取舍：
+ *   ✅ 做：阅读区宽度（**网页版新增**）、正文字号、行高、段间距、字间距、
+ *          首行缩进、两端对齐、恢复默认排版
+ *   ⏸ 缓做：字体选择（要先把自托管字体子集建好）、界面字号（浏览器缩放可替代）
+ *   ❌ 不做：导入字体 / 字体管理（网页无法让访客上传本地 `.ttf`，安卓 App 才行）
+ *
+ * ⚠️ **本组件的设计要点：控件的定义只有一份，就在下面的 DOM 上**（`data-var` / `data-default` …）。
+ *    脚本从 DOM 读，不再单独维护一张"选项表"——避免界面与逻辑两处漂移。
+ *    而 `BaseLayout.astro` 里那段**首次绘制前的内联脚本**只认 `--reader-` 前缀，
+ *    所以以后在这里加控件，**内联脚本一行都不用改**。
+ */
+
+/** 滑杆：值 = 数字 + 单位（em 相对正文字号，所以「42em」≈ 42 个汉字一行） */
+const 滑杆们 = [
+  {
+    变量: '--reader-measure',
+    名称: '阅读区宽度',
+    最小: 26,
+    // 上限 2026-10-15 由 60 提到 100：用户指出有人用**超宽 / 超高分辨率**的屏幕，
+    // 60 字一行对他来说太窄。（1em ≈ 1 个汉字宽，故 100em ≈ 100 字一行）
+    最大: 100,
+    步: 1,
+    默认: 42,
+    小数: 0,
+    单位: ' 字',
+    // ⚠️ 显示单位是「字」（给人看），CSS 单位必须是 em —— 两者**不能混用**
+    css单位: 'em',
+  },
+  { 变量: '--reader-size', 名称: '正文字号', 最小: 14, 最大: 24, 步: 1, 默认: 17, 小数: 0, 单位: ' px', css单位: 'px' },
+  /*
+    字重：200–700、步长 100，与 Noto Serif CJK 自带的六个字重对齐
+    （ExtraLight200 / Light300 / Regular400 / Medium500 / SemiBold600 / Bold700）。
+    **竖排默认 300（Light）** —— 用户给的参考图笔画细得多，竖排下 Regular 显得"挤"。
+    ⚠️ 这也是**将来支持自传字体**时的通用旋钮：不同字体的实际粗细差很多，
+       给访客一个统一的调节手段，比替他们选死更合理（用户 2026-10-15 明确提到）。
+       字体没有该字重时浏览器会自动回退或合成，不会报错。
+  */
+  { 变量: '--reader-weight', 名称: '字重', 最小: 200, 最大: 700, 步: 100, 默认: 400, 竖排默认: 300, 小数: 0, 单位: '', css单位: '' },
+  { 变量: '--reader-leading', 名称: '行高', 最小: 1.2, 最大: 2.6, 步: 0.05, 默认: 1.8, 小数: 1, 单位: ' 倍', css单位: '' }, // 行高是无单位倍数
+  // 段间距：**横排与竖排默认都是 0**（2026-10-15 用户要求「横排请按照国际惯例改动」）。
+  // 依据见 docs/06「竖排方块字的国际惯例」：
+  // 中日韩排版里「首行缩进」与「段间空行」**二者只用其一**。
+  // 我们默认开首行缩进，所以段间距就该是 0 —— 两个都开才是错的（原来横排 0.6em 就是那个错）。
+  { 变量: '--reader-para-gap', 名称: '段间距', 最小: 0, 最大: 1.6, 步: 0.05, 默认: 0, 小数: 1, 单位: ' 倍', css单位: 'em' },
+  // 字间距 2026-10-15 由 [0, 0.3] 改为 **[-0.3, 0.3]**：用户要求「万一默认偏大则还能调小」。
+  // 负的 letter-spacing 是合法 CSS（字会互相靠近）。
+  { 变量: '--reader-tracking', 名称: '字间距', 最小: -0.3, 最大: 0.3, 步: 0.01, 默认: 0, 小数: 2, 单位: ' 倍', css单位: 'em' },
+];
+
+/** 开关：开/关各对应一个 CSS 值 */
+const 开关们 = [
+  {
+    变量: '--reader-indent',
+    名称: '首行缩进（两格）',
+    开值: '2em',
+    关值: '0em',
+    默认开: true,
+  },
+  {
+    变量: '--reader-align',
+    名称: '两端对齐（默认左对齐）',
+    开值: 'justify',
+    关值: 'left',
+    // **横排与竖排默认都开**（2026-10-15 用户要求横排也按惯例改）。
+    // 依据：CJK 文字结构统一、适合排成整块；左齐右不齐会显得不一致（Typotheque《使用中日韩字体》）。
+    默认开: true,
+    备注: '开启后每一行都会被撑满，包括代码块里被折行的长代码（代码的原始对齐会被打乱）。',
+  },
+];
+
+/**
+ * 分段选择：值**不是** CSS 变量，而是写到 `<html>` 上的**属性**。
+ * 用 `data-attr` 标记属性名，存储键就是属性名本身（见 BaseLayout 的内联脚本）。
+ */
+const 分段们 = [
+  {
+    属性: 'data-writing',
+    名称: '文字方向',
+    默认: 'horizontal-tb',
+    选项: [
+      { 值: 'horizontal-tb', 名: '横排' },
+      { 值: 'vertical-rl', 名: '竖排' },
+    ],
+  },
+  {
+    属性: 'data-scroll',
+    名称: '滑动方向',
+    默认: 'vertical',
+    选项: [
+      { 值: 'vertical', 名: '纵向' },
+      { 值: 'horizontal', 名: '横向' },
+    ],
+  },
+  {
+    /*
+      ⚠️ 这一组**移动端也要显示** ✓ —— 所以不能带 `data-分段分组`
+         （那个属性是给"文字方向/滑动方向"两组做移动端隐藏用的 ✓）
+      用户 2026-10-17：翻页模式手机和电脑都要 ✓
+    */
+    属性: 'data-page',
+    名称: '阅读方式',
+    默认: 'scroll',
+    移动可见: true,
+    选项: [
+      { 值: 'scroll', 名: '连续滚动' },
+      { 值: 'paged', 名: '翻页' },
+    ],
+  },
+];
+
+---
+
+<div class="字面板" data-type-panel>
+
+  <!--
+    EPUB 专有开关（阶段 C，2026-10-22）
+    用户要求：放在**第一个位置**，在「文字方向」上方；
+    只有检测到是 epub 文档时才出现 ✓（否则整段隐藏）
+  -->
+  <section class="分组" data-epub-only hidden>
+    <h3 class="分组题">EPUB 排版</h3>
+
+    <label class="开关行">
+      <span class="开关名">使用 epub 自带排版</span>
+      <input type="checkbox" data-epub-css checked />
+    </label>
+
+    <p class="开关注">关掉之后，这本书改用本站的统一排版（字号、行距等设置才会完全生效）。</p>
+  </section>
+
+  <!-- ── 分段选择 ─────────────────────────────────────────── -->
+  {
+    分段们.map((g) => (
+      <section class="分组" data-分段分组={g.移动可见 ? undefined : g.属性}>
+        <h3 class="分组题">{g.名称}</h3>
+        <div class="分段" role="radiogroup" aria-label={g.名称}>
+          {g.选项.map((o) => (
+            <label class="分段项">
+              <input
+                type="radio"
+                name={`seg-${g.属性}`}
+                value={o.值}
+                data-attr={g.属性}
+                data-default={o.值 === g.默认 ? 1 : 0}
+                checked={o.值 === g.默认}
+              />
+              <span class="分段文字">{o.名}</span>
+            </label>
+          ))}
+        </div>
+      </section>
+    ))
+  }
+
+  <!-- ── 滑杆 ─────────────────────────────────────────────── -->
+  <section class="分组">
+    {
+      滑杆们.map((s) => (
+        <label class="滑杆">
+          <span class="滑杆头">
+            <span class="滑杆名">{s.名称}</span>
+            <output class="滑杆值" />
+          </span>
+          <input
+            type="range"
+            data-var={s.变量}
+            data-default={s.默认}
+            data-default-v={s.竖排默认 ?? s.默认}
+            data-decimals={s.小数}
+            data-unit={s.单位}
+            data-css-unit={s.css单位}
+            min={s.最小}
+            max={s.最大}
+            step={s.步}
+            value={s.默认}
+          />
+        </label>
+      ))
+    }
+  </section>
+
+  <!-- ── 开关 ─────────────────────────────────────────────── -->
+  <section class="分组">
+    {
+      开关们.map((t) => (
+        <>
+          <label class="开关行">
+            <span class="开关名">{t.名称}</span>
+            <input
+              type="checkbox"
+              data-var={t.变量}
+              data-default={t.默认开 ? 1 : 0}
+            data-default-v={t.竖排默认开 ?? t.默认开 ? 1 : 0}
+              data-on={t.开值}
+              data-off={t.关值}
+              checked={t.默认开}
+            />
+          </label>
+          {t.备注 && <p class="开关注">{t.备注}</p>}
+        </>
+      ))
+    }
+  </section>
+
+  <!-- ── 恢复默认 ─────────────────────────────────────────── -->
+  {/*
+    ── 切换字体（2026-10-18 用户要求）────────────────────────────
+    用户：「设置面板里面直接加入'切换字体'的按钮，点击之后出现一个浮窗，
+          显示'思源宋体''思源黑体''上传……'三个选项，
+          其中上传选项暂时留空，明天再做」
+    · 按钮本身在面板里 ✓ 浮窗是**面板内的绝对定位卡片** ✓
+    · 三个选项：思源宋体（默认 ✓）/ 思源黑体 / 上传……（暂留空 ✗）
+    · 选择存到 `localStorage['awuwa.font']` ✓ 值 `song` | `hei` ✓
+    · 切换方式：改 `<html data-font>` ✓ 由 CSS 换 `--font-body` / `--font-title` ✓
+      不用刷新 ✓ 也不动正文 DOM ✓
+  */}
+  <section class="分组">
+    <div class="行首">
+      <span class="名">切换字体</span>
+    </div>
+
+    <div class="字体切换">
+      <button type="button" class="字体按钮" data-font-open aria-expanded="false">
+        <span data-font-current>思源宋体</span>
+        <span class="字体箭头" aria-hidden="true">›</span>
+      </button>
+
+      <div class="字体浮窗" data-font-pop hidden>
+        <p class="字体浮窗题">中文字体</p>
+
+        <button type="button" class="字体项" data-font-pick="song" aria-pressed="true">
+          <span class="字体名">思源宋体</span>
+          <span class="字体勾" aria-hidden="true">✓</span>
+        </button>
+
+        <button type="button" class="字体项" data-font-pick="hei" aria-pressed="false">
+          <span class="字体名">思源黑体</span>
+          <span class="字体勾" aria-hidden="true">✓</span>
+        </button>
+
+        <div data-font-local-list></div>
+
+        <button type="button" class="字体项" data-font-upload="cjk">
+          <span class="字体名">导入中文字体……</span>
+        </button>
+        <input
+          type="file"
+          accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+          data-font-file="cjk"
+          hidden
+        />
+
+        <p class="字体浮窗题">西文字体</p>
+
+        <button type="button" class="字体项" data-font-latin-pick="auto" aria-pressed="true">
+          <span class="字体名">跟随中文</span>
+          <span class="字体勾" aria-hidden="true">✓</span>
+        </button>
+
+        <div data-font-latin-list></div>
+
+        <button type="button" class="字体项" data-font-upload="latin">
+          <span class="字体名">导入西文字体……</span>
+        </button>
+        <input
+          type="file"
+          accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+          data-font-file="latin"
+          hidden
+        />
+
+        <p class="字体提示" data-font-tip hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="分组 分组--末尾">
+    <button type="button" class="恢复按钮" data-reader-reset>恢复默认排版</button>
+
+    <!--
+      二次确认（用户 2026-10-15 要求：「点击时希望弹出一个提示，需要人确认」）。
+      点一下**不会立刻执行**，先弹出这一行问一句；原来的按钮同时收起，避免重复点。
+    -->
+    <div class="恢复确认" data-reader-reset-confirm hidden>
+      <p class="恢复问">恢复默认排版？</p>
+      <div class="恢复钮排">
+        <button type="button" class="恢复是" data-reader-reset-yes>恢复</button>
+        <button type="button" class="恢复否" data-reader-reset-no>取消</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<style>
+  /*
+    ⚠️ 控件的强调色一律用 **`--capsule-fg`**（首页那三枚胶囊按钮的功能色）：
+      纸白与深色是蓝、米黄是红。
+    这是用户 2026-10-15 的要求：「只保留米黄色风格中按钮的红色色调，
+    其他都改成蓝色系，就像主页一样」。
+    原来用的是 `--accent-nav`（品牌红），它在**三套主题里都是红的**，
+    所以纸白和深色下控件也发红，与首页按钮不一致。
+    → **改这一处就是改全部**（单选 / 滑杆 / 开关 / 徽章都跟着变）。
+
+    📌 具体色值只在 tokens.css 里有一份。
+       **这里不要写十六进制** —— 颜色守卫会拦（本项目连注释里的色值都拦），
+       而且它拦得对：注释里的色值会和令牌实际值悄悄漂移。
+  */
+  .字面板 {
+    padding: 0 0 28px;
+  }
+
+  /*
+    ⚠️ 移动端**隐藏「文字方向」「滑动方向」两个分组**（用户 2026-10-16 第 2 条）。
+    判据用 `data-分段分组`（只有这两个分段分组带它）✓
+    —— 它们的分组标题叫「文字方向 / 滑动方向」，隐藏的是**整个分组**（含标题）✓
+  */
+  :root[data-device='mobile'] .分组[data-分段分组] {
+    display: none;
+  }
+
+  .分组 {
+    padding: 4px 20px 16px;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .分组:last-child,
+  .分组--末尾 {
+    border-bottom: 0;
+  }
+
+  .分组题 {
+    margin: 14px 0 10px;
+    font-family: var(--font-ui);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--fg-dim);
+    border: 0;
+  }
+
+
+  /* ── 分段选择 ───────────────────────────────────────────── */
+  .分段 {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--fab-stroke);
+    border-radius: 999px;
+  }
+
+  .分段项 {
+    display: block;
+    cursor: pointer;
+  }
+
+  /* 单选钮本体藏起来，用后面的文字块当"胶囊" */
+  .分段项 input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .分段文字 {
+    display: block;
+    padding: 7px 0;
+    border-radius: 999px;
+    text-align: center;
+    font-family: var(--font-ui);
+    font-size: 0.88rem;
+    color: var(--fg-dim);
+    transition:
+      background-color var(--dur-1) var(--ease-out),
+      color var(--dur-1) var(--ease-out);
+  }
+
+  .分段项 input:checked + .分段文字 {
+    background: var(--capsule-fg);
+    color: var(--capsule-bg);
+  }
+
+  .分段项 input:focus-visible + .分段文字 {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* ── 滑杆 ───────────────────────────────────────────────── */
+  .滑杆 {
+    display: block;
+    padding: 9px 0;
+  }
+
+  .滑杆头 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 7px;
+  }
+
+  .滑杆名 {
+    font-family: var(--font-ui);
+    font-size: 0.9rem;
+    color: var(--fg);
+  }
+
+  .滑杆值 {
+    flex: none;
+    font-family: var(--font-code);
+    font-size: 0.82rem;
+    color: var(--fg-dim);
+    /* 数字等宽，拖动时不会左右跳 */
+    font-variant-numeric: tabular-nums;
+  }
+
+  .滑杆 input[type='range'] {
+    display: block;
+    width: 100%;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--capsule-fg);
+    cursor: pointer;
+  }
+
+  /* ── 开关 ───────────────────────────────────────────────── */
+  .开关行 {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    cursor: pointer;
+  }
+
+  .开关名 {
+    font-family: var(--font-ui);
+    font-size: 0.9rem;
+    color: var(--fg);
+  }
+
+  .开关行 input[type='checkbox'] {
+    flex: none;
+    position: relative;
+    width: 40px;
+    height: 23px;
+    margin: 0;
+    appearance: none;
+    border-radius: 999px;
+    background: var(--slider-track);
+    cursor: pointer;
+    transition: background-color var(--dur-1) var(--ease-out);
+  }
+
+  .开关行 input[type='checkbox']::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: var(--bg-float);
+    transition: transform var(--dur-1) var(--ease-out);
+  }
+
+  .开关行 input[type='checkbox']:checked {
+    background: var(--capsule-fg);
+  }
+
+  .开关行 input[type='checkbox']:checked::after {
+    transform: translateX(17px);
+  }
+
+  .开关行 input[type='checkbox']:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .开关注 {
+    margin: -4px 0 8px;
+    font-family: var(--font-ui);
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: var(--fg-dim);
+  }
+
+
+  /* ── 恢复默认 ───────────────────────────────────────────── */
+  /* 二次确认：与按钮同宽的一条，出现在按钮原来的位置 */
+  .恢复确认 {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--fab-stroke);
+    border-radius: 10px;
+    text-align: center;
+  }
+
+  .恢复问 {
+    margin: 0 0 9px;
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    color: var(--fg);
+  }
+
+  .恢复钮排 {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 8px;
+  }
+
+  .恢复是,
+  .恢复否 {
+    height: 32px;
+    border-radius: 999px;
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  /* 「恢复」是主操作：用与其它控件一致的功能色 */
+  .恢复是 {
+    border: 0;
+    background: var(--capsule-fg);
+    color: var(--capsule-bg);
+    font-weight: 700;
+  }
+
+  .恢复否 {
+    border: 1px solid var(--fab-stroke);
+    background: none;
+    color: var(--fg-dim);
+  }
+
+  .恢复否:hover,
+  .恢复否:focus-visible {
+    color: var(--fg);
+  }
+
+  .恢复是:focus-visible,
+  .恢复否:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .恢复按钮 {
+    width: 100%;
+    height: 38px;
+    margin-top: 14px;
+    border: 1px solid var(--fab-stroke);
+    border-radius: 999px;
+    background: none;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.88rem;
+    cursor: pointer;
+    transition:
+      color var(--dur-1) var(--ease-out),
+      border-color var(--dur-1) var(--ease-out);
+  }
+
+  .恢复按钮:hover,
+  .恢复按钮:focus-visible {
+    color: var(--fg);
+    border-color: var(--fg-dim);
+  }
+
+  .恢复按钮:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* 无障碍：减少动效时不做过渡 */
+  @media (prefers-reduced-motion: reduce) {
+    .开关行 input[type='checkbox'],
+    .开关行 input[type='checkbox']::after,
+    .恢复按钮 {
+      transition: none;
+    }
+  }
+
+  /* ── 切换字体（2026-10-18）───────────────────────────────── */
+  .字体切换 {
+    position: relative;
+    margin-top: 10px;
+  }
+
+  .字体按钮 {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border: 1px solid var(--hairline);
+    border-radius: 9px;
+    background: var(--bg-content);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .字体按钮:hover {
+    border-color: var(--capsule-fg);
+  }
+
+  .字体箭头 {
+    color: var(--fg-muted);
+    font-size: 18px;
+    line-height: 1;
+    transform: rotate(90deg);
+  }
+
+  /* 浮窗：在按钮下方浮出 ✓ 与目录抽屉同一套语言 ✓ */
+  .字体浮窗 {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 20;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--bg-float);
+    box-shadow: var(--drawer-shadow);
+  }
+
+  .字体浮窗题 {
+    margin: 2px 6px 8px;
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+
+  .字体项 {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--fg);
+    font-family: var(--font-ui);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .字体项:hover {
+    background: var(--toc-hover-bg);
+  }
+
+  .字体项[aria-pressed='true'] .字体名 {
+    color: var(--capsule-fg);
+  }
+
+  .字体项[aria-pressed='true'] .字体勾 {
+    opacity: 1;
+  }
+
+  .字体名 {
+    font-size: 14px;
+  }
+
+
+  .字体勾 {
+    color: var(--capsule-fg);
+    opacity: 0;
+  }
+
+  .字体提示 {
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    margin: 6px 6px 2px;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+
+  .字体删:hover {
+    color: var(--fg);
+    background: var(--toc-hover-bg);
+  }
+
+  .字体项--禁用 {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+
+  /*
+    ⚠️ 下面这段必须是 global（2026-10-22 用户截图：「框还是很丑」）
+    Astro 的作用域样式会带 `[data-astro-cid-xxx]` 属性选择器，
+    而本地字体列表是 JS 动态创建的 ✗ 没有那个属性 → 样式全部套不上
+    → 动态节点统一用这几个类名，样式写在 global 里 ✓
+  */
+</style>
+
+<style is:global>
+  .字体本地行 {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .字体本地选 {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    width: 100%;
+    color: var(--fg);
+    font-family: var(--font-ui);
+    text-align: left;
+    cursor: pointer;
+    background: 0 0;
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 14px;
+    line-height: 1.3;
+  }
+
+  .字体本地选:hover {
+    background: var(--toc-hover-bg);
+  }
+
+  .字体本地选[aria-pressed='true'] .字体名 {
+    color: var(--capsule-fg);
+  }
+
+  .字体本地选[aria-pressed='true'] .字体勾 {
+    opacity: 1;
+  }
+
+  .字体本地删 {
+    flex: none;
+    color: var(--fg-muted);
+    font-family: var(--font-ui);
+    background: 0 0;
+    border: 0;
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .字体本地删:hover {
+    color: var(--fg);
+    background: var(--toc-hover-bg);
+  }
+</style>
+
+<script>
+  // ── 「字」面板的读写逻辑（阶段 3.2）────────────────────────────
+  //
+  // 存储：localStorage['awuwa.reader'] = { "--reader-size": "18px", ... }
+  //   → 直接就是「CSS 变量 → 值」的映射。
+  //   BaseLayout 里那段首次绘制前的内联脚本只认 `--reader-` 前缀，
+  //   所以**这里加控件，那边不用动**。
+  const 面板 = document.querySelector<HTMLElement>('[data-type-panel]');
+
+  if (面板) {
+    const 根 = document.documentElement;
+    const 排版键 = 'awuwa.reader';
+
+    /*
+      ⚠️ 排版值是**两套**：横排一套、竖排一套，互不影响（用户 2026-10-15 要求）。
+      约定：**竖排那一套的键带 `v:` 前缀**，横排不带。`data-*`（文字方向/滑动方向）
+      是两套共享的，所以永远不带前缀。
+      内联脚本（BaseLayout）用同一套约定，只应用当前方向那一套。
+    */
+    const 是竖排 = () => 根.getAttribute('data-writing') === 'vertical-rl';
+    const 前缀 = () => (是竖排() ? 'v:' : '');
+    const 带前缀 = (变量: string) => 前缀() + 变量;
+    const 属于当前 = (键: string) => 键.startsWith('v:') === 是竖排();
+
+    const 滑杆们 = Array.from(面板.querySelectorAll<HTMLInputElement>('input[type=range][data-var]'));
+    const 开关们 = Array.from(
+      面板.querySelectorAll<HTMLInputElement>('input[type=checkbox][data-var]'),
+    );
+    // 分段类控件：值写到 <html> 的属性上（如 data-scroll = vertical / horizontal）
+    const 分段们 = Array.from(面板.querySelectorAll<HTMLInputElement>('input[data-attr]'));
+    const 恢复按钮 = 面板.querySelector<HTMLButtonElement>('[data-reader-reset]');
+
+    /**
+     * 把滑杆的当前值格式化成 **CSS 值**，例如 px 得到 18px、倍数得到 1.80、间距得到 0.6em。
+     *
+     * ⚠️⚠️ 用的是 `data-css-unit`，**不是** `data-unit`！
+     *   显示单位是给人看的（「42 字」「1.8 倍」），CSS 单位必须合法（em / px / 空）。
+     *   2026-10-15 踩过：一开始两者混用，于是生成了 `30字`、`1.8倍` 这种**非法 CSS**，
+     *   5 个滑杆里有 4 个静默失效。而自定义属性接受任意字符串，
+     *   **不报错、不警告、构建也通过** —— 只有量渲染结果才会发现。
+     */
+    function 格式化(滑杆: HTMLInputElement): string {
+      const 小数 = Number(滑杆.dataset.decimals ?? 0);
+      const css单位 = 滑杆.dataset.cssUnit ?? '';
+      return Number(滑杆.value).toFixed(小数) + css单位;
+    }
+
+    function 同步数值显示() {
+      for (const 滑杆 of 滑杆们) {
+        const 输出 = 滑杆.closest('.滑杆')?.querySelector('output');
+        if (输出) {
+          // 显示时保留单位里的空格，好看一点
+          const 小数 = Number(滑杆.dataset.decimals ?? 0);
+          输出.textContent = Number(滑杆.value).toFixed(小数) + (滑杆.dataset.unit ?? '');
+        }
+      }
+    }
+
+    /** 当前全部设置 → CSS 变量映射 */
+    function 当前映射(): Record<string, string> {
+      const 映射: Record<string, string> = {};
+      for (const 滑杆 of 滑杆们) {
+        if (滑杆.dataset.var) 映射[带前缀(滑杆.dataset.var)] = 格式化(滑杆);
+      }
+      for (const 开关 of 开关们) {
+        if (!开关.dataset.var) continue;
+        映射[带前缀(开关.dataset.var)] = 开关.checked
+          ? (开关.dataset.on ?? '')
+          : (开关.dataset.off ?? '');
+      }
+      for (const 单选 of 分段们) {
+        const 属性 = 单选.dataset.attr;
+        if (属性 && 单选.checked) 映射[属性] = 单选.value;
+      }
+      return 映射;
+    }
+
+    function 应用(映射: Record<string, string>) {
+      for (const k of Object.keys(映射)) {
+        // `--reader-*`／`v:--reader-*` 写成 CSS 变量（前缀只是"哪一套"的标记，写之前去掉）；
+        // `data-*` 写成 HTML 属性
+        if (k.startsWith('--')) 根.style.setProperty(k, 映射[k]);
+        else if (k.startsWith('v:--')) 根.style.setProperty(k.slice(2), 映射[k]);
+        else 根.setAttribute(k, 映射[k]);
+      }
+    }
+
+    function 保存() {
+      try {
+        // ⚠️ 必须**合并**：直接写 当前映射() 会把另一套排版值冲掉。
+        //    规则：跳过存储里"属于当前方向"的旧键（它们会被新值取代），
+        //    保留另一套 + 所有 `data-*` 共享键。
+        let 旧存: Record<string, string> = {};
+        try {
+          旧存 = JSON.parse(localStorage.getItem(排版键) ?? '{}') as Record<string, string>;
+        } catch {
+          旧存 = {};
+        }
+        const 新存: Record<string, string> = {};
+        for (const k of Object.keys(旧存)) {
+          if (k.startsWith('--') || k.startsWith('v:--')) {
+            if (!属于当前(k)) 新存[k] = 旧存[k]; // 另一套：原样留着
+          } else {
+            新存[k] = 旧存[k]; // data-* 等共享键
+          }
+        }
+        Object.assign(新存, 当前映射());
+        localStorage.setItem(排版键, JSON.stringify(新存));
+      } catch {
+        /* 隐私模式等写不进去就只本次生效，不影响使用 */
+      }
+    }
+
+    /** 改动 → 立刻生效（同步显示 + 应用 + 保存） */
+    function 立即生效() {
+      同步数值显示();
+      应用(当前映射());
+      保存();
+    }
+
+    /** 把控件恢复到各自的 data-default（不写存储） */
+    /** 控件在**当前文字方向**下的默认值（`data-default-v` 只在竖排时参与） */
+    function 默认值(el: HTMLElement): string | undefined {
+      if (是竖排() && el.dataset.defaultV != null) return el.dataset.defaultV;
+      return el.dataset.default;
+    }
+
+    function 置为默认() {
+      for (const 滑杆 of 滑杆们) 滑杆.value = 默认值(滑杆) ?? 滑杆.value;
+      for (const 开关 of 开关们) 开关.checked = 默认值(开关) === '1';
+      for (const 单选 of 分段们) 单选.checked = 单选.dataset.default === '1';
+    }
+
+    /**
+     * 切换文字方向后，把**那一套**值装上来。
+     *
+     * 为什么必须显式做：`根.style` 上留着的是**另一个方向**的值，
+     * 而 CSS 默认值（tokens.css + 竖排覆盖）只对"没被行内样式覆盖过"的属性生效。
+     * 所以这里要把当前方向那一套（存储里有就用存储、没有就用该方向的默认）全部写回去。
+     */
+    function 装载当前方向() {
+      let 存: Record<string, string> = {};
+      try {
+        存 = JSON.parse(localStorage.getItem(排版键) ?? '{}') as Record<string, string>;
+      } catch {
+        存 = {};
+      }
+      const 装 = (变量: string, 回退: string | undefined) => {
+        const 存值 = 存[带前缀(变量)];
+        if (存值 != null) 根.style.setProperty(变量, 存值);
+        else if (回退 != null) 根.style.setProperty(变量, 回退);
+        else 根.style.removeProperty(变量); // 交给 CSS 默认
+      };
+      for (const 滑杆 of 滑杆们) {
+        const 变量 = 滑杆.dataset.var;
+        if (!变量) continue;
+        const 默认 = 默认值(滑杆);
+        // 滑杆的默认值要补上 CSS 单位
+        const 回退 =
+          默认 != null ? Number(默认).toFixed(Number(滑杆.dataset.decimals ?? 0)) + (滑杆.dataset.cssUnit ?? '') : undefined;
+        装(变量, 回退);
+      }
+      for (const 开关 of 开关们) {
+        const 变量 = 开关.dataset.var;
+        if (!变量) continue;
+        装(变量, 默认值(开关) === '1' ? (开关.dataset.on ?? '') : (开关.dataset.off ?? ''));
+      }
+      // 控件同步回"当前真实生效的值"
+      for (const 滑杆 of 滑杆们) {
+        const 变量 = 滑杆.dataset.var ?? '';
+        const 已应用 = 根.style.getPropertyValue(变量).trim();
+        if (已应用) 滑杆.value = String(parseFloat(已应用));
+      }
+      for (const 开关 of 开关们) {
+        const 变量 = 开关.dataset.var ?? '';
+        const 已应用 = 根.style.getPropertyValue(变量).trim();
+        开关.checked = 已应用 === (开关.dataset.on ?? '');
+      }
+      同步数值显示();
+    }
+
+    /**
+     * 启动：把控件同步到「当前真实生效的值」。
+     * 注意顺序 —— 排版值可能来自两处：
+     *   ① 首次绘制前内联脚本已经写进 `根.style` 的（来自 localStorage）
+     *   ② tokens.css 里的默认值
+     * 读取 `根.style` 优先，其次 data-default。
+     */
+    function 启动() {
+      for (const 滑杆 of 滑杆们) {
+        const 变量 = 滑杆.dataset.var ?? '';
+        const 已应用 = 根.style.getPropertyValue(变量).trim();
+        if (已应用) {
+          const 数字 = parseFloat(已应用);
+          if (!Number.isNaN(数字)) 滑杆.value = String(数字);
+        } else if (滑杆.dataset.default) {
+          滑杆.value = 滑杆.dataset.default;
+        }
+      }
+      for (const 开关 of 开关们) {
+        const 变量 = 开关.dataset.var ?? '';
+        const 已应用 = 根.style.getPropertyValue(变量).trim();
+        if (已应用) {
+          开关.checked = 已应用 === (开关.dataset.on ?? '');
+        } else {
+          开关.checked = 开关.dataset.default === '1';
+        }
+      }
+
+      // 分段控件：以内联脚本已经写好的属性为准
+      for (const 单选 of 分段们) {
+        const 属性 = 单选.dataset.attr ?? '';
+        const 已应用 = 根.getAttribute(属性);
+        if (已应用) 单选.checked = 单选.value === 已应用;
+        else 单选.checked = 单选.dataset.default === '1';
+      }
+
+
+      应用(当前映射());
+      同步数值显示();
+    }
+
+    // ── 事件 ────────────────────────────────────────────────
+    for (const 滑杆 of 滑杆们) 滑杆.addEventListener('input', 立即生效);
+    for (const 开关 of 开关们) 开关.addEventListener('change', 立即生效);
+    for (const 单选 of 分段们) {
+      // 「文字方向」单独处理：换了方向要连带把**那一套**排版值装上来
+      if (单选.dataset.attr === 'data-writing') {
+        单选.addEventListener('change', () => {
+          if (!单选.checked) return;
+          /*
+            先喊一声「要换方向了」，让阅读器在布局改变之前记下当前位置
+            ⚠️ 否则属性改完再读，读到的是临时布局的进度（会跳到末页）
+          */
+          window.dispatchEvent(new CustomEvent('阅读器-换方向前'));
+          根.setAttribute('data-writing', 单选.value); // 先让"当前方向"生效
+          装载当前方向();
+          保存();
+        });
+        continue;
+      }
+      单选.addEventListener('change', 立即生效);
+    }
+
+    // ── 恢复默认排版：**二次确认**后才执行 ────────────────────────
+    const 恢复确认 = 面板.querySelector<HTMLElement>('[data-reader-reset-confirm]');
+    const 恢复是 = 面板.querySelector<HTMLButtonElement>('[data-reader-reset-yes]');
+    const 恢复否 = 面板.querySelector<HTMLButtonElement>('[data-reader-reset-no]');
+
+    function 收起确认() {
+      if (恢复确认) 恢复确认.hidden = true;
+      if (恢复按钮) 恢复按钮.hidden = false;
+    }
+
+    恢复按钮?.addEventListener('click', () => {
+      // 只弹出确认，**不立刻改任何设置**
+      if (恢复确认) 恢复确认.hidden = false;
+      恢复按钮.hidden = true;
+    });
+
+    恢复是?.addEventListener('click', () => {
+      置为默认();
+      立即生效();
+      收起确认();
+    });
+
+    恢复否?.addEventListener('click', 收起确认);
+
+    启动();
+  }
+</script>
+
+<script>
+  /*
+    EPUB 排版开关（阶段 C，2026-10-22）
+    · 属性挂在 <html> 上：data-epub="on|off"
+    · epub 样式每条规则都带 `:root[data-epub='on']` 前缀 ✓
+      → 设成 off，整段样式自然失效 ✓ 不用增删 <style>
+    · 选择存 localStorage['awuwa.epubCss'] ✓ 下次打开沿用
+    · 只有存在 data-epub 属性（也就是 epub 书）时才显示这个开关
+  */
+  (function () {
+    var 根 = document.documentElement;
+    var 已绑 = false;
+
+    function 同步() {
+      var 有 = 根.hasAttribute('data-epub');
+      document.querySelectorAll('[data-epub-only]').forEach(function (块) {
+        块.hidden = !有;
+      });
+      if (!有 || 已绑) return;
+      已绑 = true;
+
+      var 关 = 根.getAttribute('data-epub') === 'off';
+      document.querySelectorAll('[data-epub-css]').forEach(function (框) {
+        框.checked = !关;
+        框.addEventListener('change', function () {
+          var 用 = 框.checked;
+          根.setAttribute('data-epub', 用 ? 'on' : 'off');
+          // 两套排版行高不同，换完要让阅读器重算分栏
+          window.dispatchEvent(new Event('resize'));
+          try {
+            localStorage.setItem('awuwa.epubCss', 用 ? 'on' : 'off');
+          } catch (e) {
+            /* 存不进去不影响本次 */
+          }
+        });
+      });
+    }
+
+    同步();
+    // 本地书是异步加载的，data-epub 可能晚一步出现
+    new MutationObserver(同步).observe(根, {
+      attributes: true,
+      attributeFilter: ['data-epub'],
+    });
+  })();
+</script>
+
+<script>
+  /*
+    切换字体（中文 / 西文分开设置）+ 本地字体导入
+    2026-10-22 起支持两个槽位：
+
+      中文字体：思源宋体 | 思源黑体 | 本地中文字体
+      西文字体：跟随中文（默认）| 本地西文字体
+
+    回退规则（用户要求）：
+      某个槽位没设 → 用它对面的那个
+      对面也没有 / 该字体没有这个字形 → 继续往后落到站内字体
+      实现就是一条 CSS 字体链，浏览器**按字形**逐级回退 ✓
+      链的顺序：西文槽 → 中文槽 → 站内西文 → 站内宋 → serif
+        · 西文槽在前：拉丁字母优先用它 ✓
+        · 中文槽在后：西文字体通常没有汉字 → 自动落到它 ✓
+        · 再往后是站内兜底 ✓
+
+    存储：
+      中文字体 → localStorage['awuwa.font']        song | hei | local:<id>
+      西文字体 → localStorage['awuwa.font.latin']  auto | local:<id>
+      字体文件 → IndexedDB（awuwa-fonts / fonts），记录里带 类别: 'cjk' | 'latin'
+  */
+  type 槽位 = 'cjk' | 'latin';
+
+  const 键中文 = 'awuwa.font';
+  const 键西文 = 'awuwa.font.latin';
+  const 大小上限 = 40 * 1024 * 1024;
+
+  const 库名 = 'awuwa-fonts';
+  const 表名 = 'fonts';
+
+  interface 字体记录 {
+    id: string;
+    名称: string;
+    大小: number;
+    数据: ArrayBuffer;
+    时间: number;
+    类别?: 槽位; // 老记录没有这个字段 → 按中文处理 ✓
+  }
+
+  function 开库(): Promise<IDBDatabase> {
+    return new Promise((成, 败) => {
+      const 请求 = indexedDB.open(库名, 1);
+      请求.onupgradeneeded = () => {
+        const 库 = 请求.result;
+        if (!库.objectStoreNames.contains(表名)) 库.createObjectStore(表名, { keyPath: 'id' });
+      };
+      请求.onsuccess = () => 成(请求.result);
+      请求.onerror = () => 败(请求.error);
+    });
+  }
+
+  async function 列本地(): Promise<字体记录[]> {
+    const 库 = await 开库();
+    return new Promise((成, 败) => {
+      const 请求 = 库.transaction(表名, 'readonly').objectStore(表名).getAll();
+      请求.onsuccess = () => 成((请求.result as 字体记录[]).sort((a, b) => a.时间 - b.时间));
+      请求.onerror = () => 败(请求.error);
+    });
+  }
+
+  async function 取本地(id: string): Promise<字体记录 | null> {
+    const 库 = await 开库();
+    return new Promise((成, 败) => {
+      const 请求 = 库.transaction(表名, 'readonly').objectStore(表名).get(id);
+      请求.onsuccess = () => 成((请求.result as 字体记录) ?? null);
+      请求.onerror = () => 败(请求.error);
+    });
+  }
+
+  async function 存本地(项: 字体记录): Promise<void> {
+    const 库 = await 开库();
+    return new Promise((成, 败) => {
+      const 事务 = 库.transaction(表名, 'readwrite');
+      事务.objectStore(表名).put(项);
+      事务.oncomplete = () => 成();
+      事务.onerror = () => 败(事务.error);
+    });
+  }
+
+  async function 删本地(id: string): Promise<void> {
+    const 库 = await 开库();
+    return new Promise((成, 败) => {
+      const 事务 = 库.transaction(表名, 'readwrite');
+      事务.objectStore(表名).delete(id);
+      事务.oncomplete = () => 成();
+      事务.onerror = () => 败(事务.error);
+    });
+  }
+
+  const 已注册 = new Set<string>();
+
+  function 族名(id: string): string {
+    return '本地字体-' + id;
+  }
+
+  async function 注册(id: string): Promise<string | null> {
+    const 族 = 族名(id);
+    if (已注册.has(族)) return 族;
+    const 项 = await 取本地(id);
+    if (!项 || !项.数据) return null;
+    try {
+      const 面 = new FontFace(族, 项.数据);
+      await 面.load();
+      document.fonts.add(面);
+      已注册.add(族);
+      return 族;
+    } catch {
+      return null;
+    }
+  }
+
+  function 读音(键: string, 默认: string): string {
+    try {
+      const v = localStorage.getItem(键);
+      return v || 默认;
+    } catch {
+      return 默认;
+    }
+  }
+
+  function 字节文(n: number): string {
+    return n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+  }
+
+  function 带引号(族: string): string {
+    return `'${族}'`;
+  }
+
+  /** 应用两个槽位 → 拼出一条字体链，内联写到 <html> */
+  async function 应用(中文: string, 西文: string): Promise<void> {
+    let 中族 = '正文宋';
+    if (中文.startsWith('local:')) {
+      const 取到 = await 注册(中文.slice(6));
+      中族 = 取到 ? 取到 : '正文宋'; // 读不到就退回宋体，不留半截状态
+    } else if (中文 === 'hei') {
+      中族 = '正文黑';
+    }
+
+    let 西族: string | null = null;
+    if (西文.startsWith('local:')) {
+      西族 = await 注册(西文.slice(6));
+    }
+
+    const 候选 = [
+      西族 ? 带引号(西族) : null,
+      带引号(中族),
+      "'正文西文'",
+      "'正文宋'",
+      'serif',
+    ].filter((x): x is string => Boolean(x));
+    // 去重：中文槽选宋体时，兜底里的「正文宋」会重复一次
+    const 链 = 候选.filter((x, i) => 候选.indexOf(x) === i).join(', ');
+
+    const 根 = document.documentElement;
+    // data-font 仍按中文一档设 ✓ 其它地方（例如 CSS 里的主题细节）还认它
+    根.setAttribute('data-font', 中文 === 'hei' ? 'hei' : 'song');
+    根.style.setProperty('--font-body', 链);
+    根.style.setProperty('--font-title', 链);
+
+    try {
+      localStorage.setItem(键中文, 中文);
+      localStorage.setItem(键西文, 西文);
+    } catch {
+      /* 存不进去不影响本次 */
+    }
+    await 刷新界面(中文, 西文);
+  }
+
+  async function 刷新界面(中文: string, 西文: string): Promise<void> {
+    document.querySelectorAll<HTMLElement>('[data-font-pick]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.fontPick === 中文));
+    });
+    document.querySelectorAll<HTMLElement>('[data-font-latin-pick]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.fontLatinPick === 西文));
+    });
+
+    let 列表: 字体记录[] = [];
+    try {
+      列表 = await 列本地();
+    } catch {
+      列表 = [];
+    }
+
+    const 填 = (容器: HTMLElement | null, 类别: 槽位, 当前: string, 键名: string) => {
+      if (!容器) return;
+      容器.textContent = '';
+      for (const 项 of 列表) {
+        const 归 = 项.类别 ?? 'cjk';
+        if (归 !== 类别) continue;
+        const 行 = document.createElement('div');
+        行.className = '字体本地行';
+
+        const 选 = document.createElement('button');
+        选.type = 'button';
+        选.className = '字体本地选';
+        const 值 = 'local:' + 项.id;
+        选.dataset[键名] = 值;
+        选.setAttribute('aria-pressed', String(当前 === 值));
+        选.innerHTML =
+          '<span class="字体名"></span><span class="字体勾" aria-hidden="true">✓</span>';
+        const 名 = 选.querySelector('.字体名');
+        if (名) 名.textContent = `${项.名称} · ${字节文(项.大小)}`;
+        选.addEventListener('click', () => {
+          if (类别 === 'cjk') void 应用(值, 西文).then(() => 关浮窗());
+          else void 应用(中文, 值).then(() => 关浮窗());
+        });
+
+        const 删 = document.createElement('button');
+        删.type = 'button';
+        删.className = '字体本地删';
+        删.textContent = '删除';
+        删.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void 删一个(项, 中文, 西文);
+        });
+
+        行.append(选, 删);
+        容器.append(行);
+      }
+    };
+
+    填(document.querySelector<HTMLElement>('[data-font-local-list]'), 'cjk', 中文, 'fontPick');
+    填(document.querySelector<HTMLElement>('[data-font-latin-list]'), 'latin', 西文, 'fontLatinPick');
+
+    // 按钮上显示的名字（只显示中文那一档，英文的跟随提示放浮窗里）
+    let 显示 = 中文 === 'hei' ? '思源黑体' : '思源宋体';
+    if (中文.startsWith('local:')) {
+      const 找到 = 列表.find((x) => 'local:' + x.id === 中文);
+      显示 = 找到 ? 找到.名称 : '思源宋体';
+    }
+    document.querySelectorAll<HTMLElement>('[data-font-current]').forEach((el) => {
+      el.textContent = 显示;
+    });
+  }
+
+  async function 删一个(项: 字体记录, 中文: string, 西文: string): Promise<void> {
+    try {
+      await 删本地(项.id);
+    } catch {
+      /* 删失败就算了 */
+    }
+    已注册.delete(族名(项.id));
+    const 值 = 'local:' + 项.id;
+    if (中文 === 值) await 应用('song', 西文);
+    else if (西文 === 值) await 应用(中文, 'auto');
+    else await 刷新界面(中文, 西文);
+  }
+
+  function 提示(文: string): void {
+    document.querySelectorAll<HTMLElement>('[data-font-tip]').forEach((el) => {
+      el.textContent = 文;
+      el.hidden = !文;
+    });
+  }
+
+  function 关浮窗(): void {
+    document.querySelectorAll<HTMLElement>('.字体切换').forEach((组) => {
+      const 按钮 = 组.querySelector<HTMLButtonElement>('[data-font-open]');
+      const 浮窗 = 组.querySelector<HTMLElement>('[data-font-pop]');
+      if (浮窗) 浮窗.hidden = true;
+      if (按钮) 按钮.setAttribute('aria-expanded', 'false');
+    });
+  }
+
+  // 启动时按存储应用一次
+  void 应用(读音(键中文, 'song'), 读音(键西文, 'auto'));
+
+  // 打开 / 关闭浮窗
+  document.querySelectorAll<HTMLElement>('.字体切换').forEach((组) => {
+    const 按钮 = 组.querySelector<HTMLButtonElement>('[data-font-open]');
+    const 浮窗 = 组.querySelector<HTMLElement>('[data-font-pop]');
+    if (!按钮 || !浮窗) return;
+
+    按钮.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const 开 = 浮窗.hidden;
+      浮窗.hidden = !开;
+      按钮.setAttribute('aria-expanded', String(开));
+    });
+
+    组.querySelectorAll<HTMLElement>('[data-font-pick]').forEach((项) => {
+      项.addEventListener('click', () => {
+        void 应用(项.dataset.fontPick as string, 读音(键西文, 'auto')).then(() => 关浮窗());
+      });
+    });
+
+    组.querySelectorAll<HTMLElement>('[data-font-latin-pick]').forEach((项) => {
+      项.addEventListener('click', () => {
+        void 应用(读音(键中文, 'song'), 项.dataset.fontLatinPick as string).then(() => 关浮窗());
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!(e.target instanceof Element) || !e.target.closest('.字体切换')) 关浮窗();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') 关浮窗();
+    });
+  });
+
+  // 导入本地字体（两个槽位各一个输入框）
+  document.querySelectorAll<HTMLInputElement>('[data-font-file]').forEach((输入) => {
+    const 类别 = (输入.dataset.fontFile as 槽位) || 'cjk';
+    const 触发 = document.querySelector<HTMLButtonElement>(`[data-font-upload="${类别}"]`);
+    触发?.addEventListener('click', () => {
+      输入.click();
+    });
+
+    输入.addEventListener('change', async () => {
+      const 文件 = 输入.files?.[0];
+      输入.value = '';
+      if (!文件) return;
+      if (文件.size > 大小上限) {
+        提示(`字体太大：${字节文(文件.size)}，上限 40 MB`);
+        return;
+      }
+      提示('正在读取字体……');
+      try {
+        const 数据 = await 文件.arrayBuffer();
+        const id = String(Date.now());
+        const 名称 = 文件.name.replace(/\.(ttf|otf|woff2?)$/i, '');
+        await 存本地({ id, 名称, 大小: 文件.size, 数据, 时间: Date.now(), 类别 });
+        const 族 = await 注册(id);
+        if (!族) {
+          await 删本地(id);
+          提示('这个字体文件无法解析，换一个试试');
+          return;
+        }
+        提示('');
+        const 中文 = 类别 === 'cjk' ? 'local:' + id : 读音(键中文, 'song');
+        const 西文 = 类别 === 'latin' ? 'local:' + id : 读音(键西文, 'auto');
+        await 应用(中文, 西文);
+        关浮窗();
+      } catch {
+        提示('导入失败，可能是浏览器存储空间不足');
+      }
+    });
+  });
+</script>

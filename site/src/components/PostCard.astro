@@ -1,0 +1,143 @@
+---
+// 阅读列表页里的一张卡片（需求 §3.2 R10~R12）
+//
+// 封面策略：**没封面时自动生成「底色 + 标题首字」的占位**，绝不出现裂图。
+import type { CollectionEntry } from 'astro:content';
+import { 取摘要 } from '../lib/摘要';
+import { 生成网址 } from '../lib/网址';
+
+interface Props {
+  entry: CollectionEntry<'posts'>;
+  /** 已在列表页统一去重过的网址（保证卡片链接与文章页一致） */
+  slug: string;
+}
+
+const { entry, slug } = Astro.props;
+const 摘要 = 取摘要(entry.body, entry.data.summary, 80);
+const 日期 = entry.data.date.toLocaleDateString('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+// 占位用的首字：取标题第一个非空白字符
+const 首字 = entry.data.title.trim().charAt(0) || '文';
+---
+
+<a class="卡片" href={`/read/${encodeURIComponent(slug)}/`}>
+  <div class="封面区">
+    {
+      entry.data.cover ? (
+        <img src={entry.data.cover} alt="" loading="lazy" />
+      ) : (
+        <span class="占位" aria-hidden="true">
+          {首字}
+        </span>
+      )
+    }
+  </div>
+
+  <div class="文字区">
+    <h2 class="标题">{entry.data.title}</h2>
+    <p class="摘要">{摘要}</p>
+    <div class="底部">
+      <time datetime={entry.data.date.toISOString()}>{日期}</time>
+      {entry.data.pinned && <span class="置顶">置顶</span>}
+    </div>
+  </div>
+</a>
+
+<style>
+  .卡片 {
+    display: flex;
+    flex-direction: column;
+    /* 无边框、无卡片阴影（Effie 铁律 3）——靠留白和底色分层 */
+    text-decoration: none;
+    color: inherit;
+    border-radius: 6px;
+    overflow: hidden;
+    transition: background-color 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  .卡片:hover {
+    background: var(--bg-float);
+  }
+
+  .封面区 {
+    /*
+      封面 **3:4（竖长）** —— 用户 2026-10-16 明确要求：
+      「小说的封面一般都是纵向长、横向窄的……其他临时封面也默认为此比例（3:4）」
+      （原来是 16:9 横版，那是设计规范 §4.3 的旧值，已同步改掉。）
+      ⚠️ 有封面与没封面（自动占位）**共用这个容器** → 两种情况的形状天然一致 ✓
+    */
+    aspect-ratio: var(--cover-ratio);
+    background: var(--cover-ph-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .封面区 :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  /* 无封面时的占位：底色 + 标题首字（水印式，故意压得很低） */
+  .占位 {
+    font-family: var(--font-title);
+    font-size: 3.2rem;
+    line-height: 1;
+    color: var(--cover-ph-fg);
+    user-select: none;
+  }
+
+  .文字区 {
+    padding: 14px 4px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .标题 {
+    margin: 0;
+    font-family: var(--font-title);
+    /* 字号跟随正文字号缩放（设计规范：列表标题 = 1.25×） */
+    font-size: 1.25rem;
+    line-height: 1.4;
+    color: var(--fg);
+    /* 最多两行，超出省略 */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .摘要 {
+    margin: 0;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.85rem;
+    line-height: 1.6;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .底部 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--fg-dim);
+    font-family: var(--font-ui);
+    font-size: 0.78rem;
+    margin-top: 2px;
+  }
+
+  .置顶 {
+    color: var(--accent-nav);
+    font-weight: 700;
+  }
+</style>
