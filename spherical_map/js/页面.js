@@ -140,7 +140,7 @@
   let 滚轮活跃到 = 0;    // 滚轮后一小段时间内跳过 hover 命中
   let 上次指针 = null, 上次Shift = false;
   // hover 光标的最终结果按“坐标 + 命中签名”缓存；80ms 只是尾随合并窗口，不再按纯时间返回旧位置。
-  const 悬停 = { 有效: false, 有: false, px: 0, py: 0, 签: '', 时: -1e9, 定时: 0, 待: null };
+  const 悬停 = { 有效: false, 有: false, px: 0, py: 0, 签: '', 时: -1e9, 定时: 0, 待: null, 地名: null };
   let 上次命中重建 = -1e9, 命中重建数 = 0;
 
   /* ── 可配置快捷键 ── */
@@ -2605,7 +2605,9 @@
     }
 
     // 摆位点（红点）
-    if (!投影项.球) {
+    // 只有地名的层不再额外画这个红点：地名点默认隐藏，选中后才画强调色锚点。
+    const 只有地名 = !!((模型.地名 || []).length && !模型.环.length && !模型.开线.length && !模型.注记.length);
+    if (!投影项.球 && !只有地名) {
       const p = 到屏幕([参数.经度, 参数.纬度]);
       if (p) {
         上.fillStyle = '#b5533b';
@@ -2613,7 +2615,7 @@
       }
     }
 
-    // 地点标签：一个点 + 右侧文字；字号写在标签数据里，改名时同步。
+    // 地点标签：文字以地点为中心；未悬停/未选中时只显示文字，悬停或选中后显示可拖动的点。
     const 地名们 = 模型.地名 || [];
     if (!探针跳过.地名 && 地名们.length) {
       const t地 = performance.now();
@@ -2621,8 +2623,11 @@
       冲面批(上.globalAlpha);
       const 缩 = 参数.角径 / Math.max(1e-9, 模型.元.高);
       const 心经纬 = 投影项.球 ? K.经纬(球心方向()) : null;
+      const 地选 = !!(选中 && 选中层 && 选中层.id === 层.id);
+      const 悬停地 = (悬停.地名 && 悬停.地名.层 === 层) ? 悬停.地名.地 : null;
+      const 点们 = [];
       上.save();
-      上.textAlign = 'left';
+      上.textAlign = 'center';
       上.textBaseline = 'middle';
       上.lineJoin = 'round';
       for (const 地 of 地名们) {
@@ -2633,30 +2638,34 @@
         if (心经纬 && K.角距(心经纬, 经纬) > 90) { 性.地背++; continue; }
         const p = 到屏幕(经纬);
         if (!p) continue;
-        // 地名锚点远离视口时整条跳过；文字夹边逻辑只在锚点靠近边缘时才需要。
+        // 地名锚点远离视口时整条跳过；文字现在以锚点为中心，不再向左右夹边。
         if (p[1] < -40 || p[1] > 高 + 40 || p[0] < -360 || p[0] > 宽 + 360) continue;
         const 倍 = 当前字号倍率();
-        性.地屏++;
-        上.fillStyle = 配色.强调;
-        上.beginPath();
-        上.arc(p[0], p[1], 3 * 倍, 0, Math.PI * 2);
-        上.fill();
         const 文 = String(地.文 == null ? '' : 地.文);
-        if (!文) continue;
-        const 字号 = 屏幕字号(地.号);
-        上.font = '600 ' + 字号 + 'px "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
-        const 文宽 = 上.measureText(文).width;
-        性.测字++;
-        let tx = p[0] + 6 * 倍;
-        if (tx + 文宽 > 宽 - 4) tx = p[0] - 6 * 倍 - 文宽;
-        if (tx < 4) tx = 4;
-        const ty = Math.max(字号 / 2 + 2, Math.min(高 - 字号 / 2 - 2, p[1]));
-        if (tx + 文宽 < -4 || tx > 宽 + 4 || ty < -字号 || ty > 高 + 字号) continue;
-        上.strokeStyle = 'rgba(243, 243, 243, 0.92)';
-        上.lineWidth = Math.max(2, 字号 * 0.22);
-        上.strokeText(文, tx, ty);
-        上.fillStyle = 配色.墨;
-        上.fillText(文, tx, ty);
+        性.地屏++;
+        if (文) {
+          const 字号 = 屏幕字号(地.号);
+          上.font = 地名文字字体(地.号);
+          const 文宽 = 上.measureText(文).width;
+          性.测字++;
+          if (p[0] + 文宽 / 2 < -4 || p[0] - 文宽 / 2 > 宽 + 4) continue;
+          上.strokeStyle = 'rgba(243, 243, 243, 0.92)';
+          上.lineWidth = Math.max(2, 字号 * 0.22);
+          上.strokeText(文, p[0], p[1]);
+          上.fillStyle = 配色.墨;
+          上.fillText(文, p[0], p[1]);
+        }
+        // 空文只可能是“新建地点”的临时层；保留点，否则输入期间完全不可见。
+        // 悬停到文字上也显示点，避免只有点下去才看见锚点而误拖动。
+        if (!文 || 地选 || 地 === 悬停地) 点们.push([p[0], p[1], 3 * 倍]);
+      }
+      if (点们.length) {
+        上.fillStyle = 配色.强调;
+        for (const [x, y, r] of 点们) {
+          上.beginPath();
+          上.arc(x, y, r, 0, Math.PI * 2);
+          上.fill();
+        }
       }
       上.restore();
       性.地 += performance.now() - t地;
@@ -3323,7 +3332,7 @@
     if (基础) return 基础;
     if (工具 !== '选择') return 'grab';
     if (拖拽) {
-      if (拖拽.型 === '摆' || 拖拽.型 === '点') return 'move';
+      if (拖拽.型 === '摆' || 拖拽.型 === '多摆' || 拖拽.型 === '点' || 拖拽.型 === '地名') return 'move';
       if (拖拽.型 === '旋' || 拖拽.型 === '旋柄') return 'alias';
       if (拖拽.型 === '缩放') return 'nwse-resize';
       return 'grabbing';
@@ -3349,11 +3358,14 @@
   }
 
   function 重置悬停() {
+    const 旧地名 = 悬停.地名;
     if (悬停.定时) clearTimeout(悬停.定时);
     悬停.定时 = 0;
     悬停.待 = null;
     悬停.有效 = false;
     悬停.签 = '';
+    悬停.地名 = null;
+    return !!旧地名;
   }
 
   function 排悬停(px, py, 按Shift) {
@@ -3376,8 +3388,16 @@
       悬停.定时 = setTimeout(执行悬停, 120);
       return;
     }
-    // 指针在全部图层 bbox 外时，必定没命中；先预筛，避免无谓重建。
-    if (!指针在任一层屏幕框内(待.px, 待.py)) {
+    // 地名文字可能伸出图层 bbox，先单独查一次；其余图形仍用 bbox 预筛。
+    const 地名命中 = 找地名(待.px, 待.py);
+    const 旧悬停地名 = 悬停.地名;
+    const 地名变 = (!!旧悬停地名 !== !!地名命中)
+      || (旧悬停地名 && 地名命中 && (旧悬停地名.层 !== 地名命中.层 || 旧悬停地名.地 !== 地名命中.地));
+    if (地名变) {
+      悬停.地名 = 地名命中 || null;
+      画();
+    }
+    if (!地名命中 && !指针在任一层屏幕框内(待.px, 待.py)) {
       悬停.有效 = true; 悬停.有 = false;
       悬停.px = 待.px; 悬停.py = 待.py; 悬停.时 = performance.now();
       更新光标();
@@ -3394,7 +3414,7 @@
       上次命中重建 = performance.now();
       命中重建数++;
     }
-    const 有 = !!在图形上(待.px, 待.py, false);
+    const 有 = !!地名命中 || !!在图形上(待.px, 待.py, false);
     悬停.有效 = true; 悬停.有 = 有;
     悬停.px = 待.px; 悬停.py = 待.py; 悬停.签 = 签;
     悬停.时 = performance.now();
@@ -4070,45 +4090,42 @@
         }
       }
     }
+    let 地名命中 = (!空格按下 && !中键 && 工具 === '选择') ? 找地名(px, py) : null;
+    let 几何层 = null;
+    // 点击候选必须做一次真实命中；不能用层屏幕框预筛，否则未填充面/刚载入的层
+    // 可能框还没准备好，导致“看到了却点不中”。
+    if (!空格按下 && !中键) 几何层 = 在图形上(px, py);
     let 命中层 = null;
-    if (!空格按下 && !中键) {
-      // 指针在所有可见层屏幕 bbox 之外时，原先也不可能命中；跳过全量重建。
-      // 球海/空白处抓取旋转因此不再为“确认没点中”付出 O(点数) 的投影。
-      if (指针在任一层屏幕框内(px, py)) 命中层 = 在图形上(px, py);
+    if (地名命中) {
+      const 地序 = 图层表.indexOf(地名命中.层);
+      const 几序 = 几何层 ? 图层表.findIndex((l) => l.id === 几何层) : -1;
+      // 同一层文字画在几何之上；低层文字不能抢高层面的点击。
+      if (地序 >= 几序) 命中层 = 地名命中.层.id;
+      else 地名命中 = null;
     }
-    // Ctrl / Cmd 点画布对象 = 加选或减选；不加选时也要把当前层留给被点中的层。
-    if (命中层 && 多选键) {
-      切多选(命中层);
-      e.preventDefault();
-      return;
-    }
-    if (!命中层 && 多选键) {
-      e.preventDefault();
-      return;
-    }
-    // 普通点击把多选收成这一层（Shift 仍走原来的旋转拖拽，不打断多选）
-    if (命中层 && !e.shiftKey && (!选中层 || 选中层.id !== 命中层 || 多选.size !== 1 || !多选.has(命中层))) {
-      多选 = new Set([命中层]); 多选锚 = 命中层;
-      设当前层(命中层);
-    }
-    const 命中 = !!命中层;
-    if (命中) 设选中态(true);
-    悬停.有效 = true; 悬停.有 = 命中; 悬停.px = px; 悬停.py = py;
-    悬停.签 = 屏幕形状签; 悬停.时 = performance.now();
-    更新光标();
-    if (命中 && e.shiftKey) {
-      // Shift + 拖图形 = 绕当前选框中心旋转（不是绕摆位锚点）
-      const 轴心模型 = 选中框模型中心();
-      const 轴心屏 = 轴心模型 ? 平面到屏幕(轴心模型) : null;
-      const 心 = 轴心屏 || 投影(投([参数.经度, 参数.纬度])) || [px, py];
-      拖拽 = {
-        型: '旋', 起角: Math.atan2(py - 心[1], px - 心[0]), 起旋转: 参数.旋转,
-        轴心模型: 轴心屏 ? 轴心模型 : null, 轴心屏,
+    if (!命中层 && 几何层) 命中层 = 几何层;
+    // 选择工具的一切左键按下都先挂起：原地松开 = 点击选择/清空；
+    // 无 Ctrl 拖动已选对象 = 移动；无 Ctrl 拖到其它地方 = 视角；Ctrl 拖动 = 套索。
+    if (工具 === '选择' && !空格按下 && !中键 && e.button === 0) {
+      const 命中层对象 = 命中层 ? (图层表.find((l) => l.id === 命中层) || null) : null;
+      const 已选 = !!(命中层 && 选中 && (多选.has(命中层) || (选中层 && 选中层.id === 命中层)));
+      选择按下 = {
+        起: [px, py],
+        层: 命中层对象,
+        地名: 地名命中,
+        加选: 多选键,
+        shift: e.shiftKey,
+        已选,
       };
-    } else if (命中) {
-      // 拖动图形 = 移动国家（只改摆位参数，不动模型）
-      拖拽 = { 型: '摆', 起参数: { 经度: 参数.经度, 纬度: 参数.纬度 }, 起世界: 反投([px, py]) };
-    } else if (投影项.球) {
+      悬停.有效 = true; 悬停.有 = !!命中层; 悬停.px = px; 悬停.py = py;
+      悬停.签 = 当前命中签(); 悬停.时 = performance.now();
+      更新光标();
+      try { 画布.setPointerCapture(e.pointerId); } catch (错) { /* 合成事件 */ }
+      e.preventDefault();
+      return;
+    }
+    // 非对象命中：中键/空格或没有对象可选时，走原来的视角拖动。
+    if (投影项.球) {
       拖拽 = { 型: '球', 起: [px, py], 起四元数: 球四元数.slice(), 起向量: 屏幕球向量(px, py) };
     } else {
       拖拽 = { 型: '平', 起: [px, py], 末: [px, py], 偏移: { x: 偏移.x, y: 偏移.y } };
@@ -4138,13 +4155,50 @@
   画布.addEventListener('pointermove', (e) => {
     // 先把指针经纬度写进底栏，绘制/擦除/拖拽分支提前 return 时也能实时更新
     刷指针(e);
-    if (!模型 && !(window.底图 && window.底图.有图())) {
+    if (!模型 && !(window.底图 && window.底图.有图())
+      && !选择按下 && !面拖拽 && !线套索 && !图层表.length) {
       上次指针 = null; 重置悬停(); 更新光标();
       return;
     }
     const [px, py] = 取坐标(e);
     上次指针 = [px, py]; 上次Shift = e.shiftKey;
     更新光标();
+    if (选择按下) {
+      const 按 = 选择按下;
+      if (e.ctrlKey || e.metaKey) 按.加选 = true;
+      if (Math.hypot(px - 按.起[0], py - 按.起[1]) < 5) return;
+      选择按下 = null;
+      if (按.已选 && 按.地名) {
+        if (!选中层 || 选中层.id !== 按.层.id) 设当前层(按.层.id, true, false);
+        拖拽 = { 型: '地名', 层: 按.层, 地: 按.地名.地, 位: 按.地名.位, 起: 按.起 };
+      } else if (按.已选 && 按.层) {
+        if (!选中层 || 选中层.id !== 按.层.id) 设当前层(按.层.id, true, false);
+        if (按.shift) {
+          const 轴心模型 = 选中框模型中心();
+          const 轴心屏 = 轴心模型 ? 平面到屏幕(轴心模型) : null;
+          const 心 = 轴心屏 || 投影(投([参数.经度, 参数.纬度])) || 按.起;
+          拖拽 = {
+            型: '旋', 起角: Math.atan2(按.起[1] - 心[1], 按.起[0] - 心[0]), 起旋转: 参数.旋转,
+            轴心模型: 轴心屏 ? 轴心模型 : null, 轴心屏,
+          };
+        } else {
+          const 层们 = 图层表.filter((l) => 多选.has(l.id));
+          if (层们.length > 1) {
+            拖拽 = {
+              型: '多摆', 起世界: 反投(按.起),
+              层们: 层们.map((l) => ({ 层: l, 起经: l.摆位.经度, 起纬: l.摆位.纬度 })),
+            };
+          } else {
+            拖拽 = { 型: '摆', 起参数: { 经度: 参数.经度, 纬度: 参数.纬度 }, 起世界: 反投(按.起) };
+          }
+        }
+      } else if (投影项.球) {
+        拖拽 = { 型: '球', 起: 按.起, 起四元数: 球四元数.slice(), 起向量: 屏幕球向量(按.起[0], 按.起[1]) };
+      } else {
+        拖拽 = { 型: '平', 起: 按.起, 末: 按.起, 偏移: { x: 偏移.x, y: 偏移.y } };
+      }
+      return;
+    }
     if (面拖拽) {
       if (e.ctrlKey || e.metaKey) 面拖拽.加选 = true;
       const 原始事件们 = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
@@ -4232,6 +4286,17 @@
       return;
     }
 
+    if (拖拽 && 拖拽.型 === '地名') {
+      if (!拖拽.动 && 拖拽.起 && Math.hypot(px - 拖拽.起[0], py - 拖拽.起[1]) < 3) return;
+      const m = 屏幕到模型(px, py);
+      if (m && 拖拽.地) {
+        拖拽.地.点 = [m[0], m[1]];
+        拖拽.动 = true;
+        标几何脏(模型);
+        画();
+      }
+      return;
+    }
     if (拖拽 && 拖拽.型 === '点') {
       const 吸 = e.altKey ? null : 找吸附(px, py, 拖拽);
       const m = 屏幕到模型(px, py);
@@ -4253,6 +4318,21 @@
       球四元数 = 四元数乘(从向量到向量(拖拽.起向量, v1), 拖拽.起四元数);
       同步球视图();
       建投影(); 画(); 刷诊断(); return;
+    }
+    if (拖拽 && 拖拽.型 === '多摆') {
+      拖拽.动 = true;
+      const 世界 = 反投([px, py]);
+      if (世界 && 拖拽.起世界) {
+        const Δ经 = K.规范经度(世界[0] - 拖拽.起世界[0]);
+        const Δ纬 = 世界[1] - 拖拽.起世界[1];
+        for (const 项 of 拖拽.层们) {
+          项.层.摆位.经度 = K.规范经度(项.起经 + Δ经);
+          项.层.摆位.纬度 = Math.max(-90, Math.min(90, 项.起纬 + Δ纬));
+        }
+        同步顶栏();
+        画(); 刷诊断();
+      }
+      return;
     }
     if (拖拽 && 拖拽.型 === '摆') {
       拖拽.动 = true;
@@ -4331,6 +4411,23 @@
   }
 
   画布.addEventListener('pointerup', (e) => {
+    if (选择按下) {
+      const 按 = 选择按下;
+      选择按下 = null;
+      if (按.层) {
+        if (按.加选) 切多选(按.层.id);
+        else {
+          多选 = new Set([按.层.id]);
+          多选锚 = 按.层.id;
+          设当前层(按.层.id, false, false);
+        }
+        画(); 刷诊断();
+      } else if (!按.加选) {
+        清空选中();
+        刷诊断();
+      }
+      return;
+    }
     if (面拖拽) {
       const 拖 = 面拖拽;
       面拖拽 = null;
@@ -4392,7 +4489,7 @@
     if (拖拽 && !拖拽.动 && (拖拽.型 === '平' || 拖拽.型 === '球') && 选中) {
       设选中态(false);
     }
-    if (拖拽 && 拖拽.动 && (拖拽.型 === '摆' || 拖拽.型 === '旋' || 拖拽.型 === '旋柄' || 拖拽.型 === '缩放' || 拖拽.型 === '点')) {
+    if (拖拽 && 拖拽.动 && (拖拽.型 === '摆' || 拖拽.型 === '多摆' || 拖拽.型 === '旋' || 拖拽.型 === '旋柄' || 拖拽.型 === '缩放' || 拖拽.型 === '点' || 拖拽.型 === '地名')) {
       // 缩放/顶点拖动会改变实际框大小；先重定心，再让这次撤销记在正确原点上。
       if (拖拽.型 === '缩放' || 拖拽.型 === '点') {
         请求重定心(选中层, 拖拽.型 === '缩放');
@@ -4407,12 +4504,13 @@
     清排擦(); 擦按下 = false; 擦需收紧 = false; 擦屏缓存 = new WeakMap(); 擦路径 = []; 拖拽 = null;
     if (面拖拽) { 面拖拽 = null; 清套索覆盖(); }
     if (线套索) { 线套索 = null; 清套索覆盖(); }
-    重置悬停(); 更新光标();
+    选择按下 = null;
+    if (重置悬停()) 画(); 更新光标();
   });
   画布.addEventListener('pointerleave', () => {
     绘指针 = null; 绘制悬停 = null;
     上次指针 = null;
-    重置悬停();
+    if (重置悬停()) 画();
     if (工具 === '擦除') { 清排擦(); 擦按下 = false; 擦除指针 = null; 擦路径 = []; 画(); }
   if (工具 === '绘制') 画();
     if (!拖拽) { 指针 = null; 刷诊断(); }
@@ -4868,6 +4966,21 @@
   }
   function 屏幕字号(号) {
     return 基础字号像素(号) * 当前字号倍率();
+  }
+  function 地名文字字体(号) {
+    return '600 ' + 屏幕字号(号) + 'px "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
+  }
+  // 地名文字以锚点为中心；命中盒按当前主题字号/画布字体实测，不能按点数估算。
+  function 地名文字盒(地, p) {
+    const 文 = String((地 && 地.文) || '');
+    if (!文 || !p) return null;
+    const 字号 = 屏幕字号(地.号);
+    上.save();
+    上.font = 地名文字字体(地.号);
+    const 宽 = 上.measureText(文).width;
+    上.restore();
+    const 边 = Math.max(3, 字号 * 0.18);
+    return [p[0] - 宽 / 2 - 边, p[1] - 字号 / 2 - 边, p[0] + 宽 / 2 + 边, p[1] + 字号 / 2 + 边];
   }
 
   function 地点图层名(文, 号) {
@@ -6020,10 +6133,9 @@
         if (地名们.length) {
           const 字倍 = 当前字号倍率() * (选模式 ? 准备.缩 : 宽 / 屏幕宽);
           const 缩 = 层.摆位.角径 / Math.max(1e-9, 模型.元.高);
-          const 强调 = 调明度(配色.强调, 层.明度 || 1);
           const 心经纬 = 投影项.球 ? K.经纬(球心方向()) : null;
           ctx.save();
-          ctx.textAlign = 'left';
+          ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.lineJoin = 'round';
           for (const 地 of 地名们) {
@@ -6034,24 +6146,17 @@
             const p = 到屏(经纬);
             if (!p) continue;
             ctx.globalAlpha = 层透明;
-            const 字号 = 基础字号像素(地.号) * 字倍;
-            ctx.fillStyle = 强调;
-            ctx.beginPath();
-            ctx.arc(p[0], p[1], 3 * 字倍, 0, Math.PI * 2);
-            ctx.fill();
             const 文 = String(地.文 == null ? '' : 地.文);
             if (!文) continue;
+            const 字号 = 基础字号像素(地.号) * 字倍;
             ctx.font = '600 ' + 字号 + 'px "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
             const 文宽 = ctx.measureText(文).width;
-            let tx = p[0] + 6 * 字倍;
-            if (tx + 文宽 > 宽 - 4) tx = p[0] - 6 * 字倍 - 文宽;
-            if (tx < 4) tx = 4;
-            const ty = Math.max(字号 / 2 + 2, Math.min(高 - 字号 / 2 - 2, p[1]));
+            if (p[0] + 文宽 / 2 < -4 || p[0] - 文宽 / 2 > 宽 + 4) continue;
             ctx.strokeStyle = 'rgba(243, 243, 243, 0.92)';
             ctx.lineWidth = Math.max(1, 字号 * 0.22);
-            ctx.strokeText(文, tx, ty);
+            ctx.strokeText(文, p[0], p[1]);
             ctx.fillStyle = 墨;
-            ctx.fillText(文, tx, ty);
+            ctx.fillText(文, p[0], p[1]);
           }
           ctx.restore();
         }
@@ -6430,6 +6535,7 @@
   let 测距点们 = [];       // [[经度, 纬度], ...]；临时测量，不进图层/历史
   let 面拖拽 = null;        // 面工具：{ 起点:[x,y], 点们:[[x,y], ...], 加选:boolean, 拖动:boolean }
   let 线套索 = null;        // 线工具空白处拖动：{ 起点:[x,y], 点们:[[x,y], ...], 加选:boolean, 拖动:boolean }
+  let 选择按下 = null;      // 选择工具按在对象上：等松开才是点击选择；先移动才是拖动
   let 套索待画 = 0;
   let 套索已画 = 0;         // 覆盖层已经画到点们[套索已画-1]，拖动时只补新段
   let 套索画长 = 0;         // 覆盖层已画路径的屏幕长度，用来接续虚线相位
@@ -7480,6 +7586,7 @@
     if (名 !== '擦除') 擦除指针 = null;
     面拖拽 = null;
     线套索 = null;
+    选择按下 = null;
     清套索覆盖();
     if (名 !== '线') { 高亮链 = null; 高亮层 = null; }
     // 空白单击只关画布选框；切回几何工具时从仍存在的当前层恢复对象选中。
@@ -7552,6 +7659,35 @@
     if (含绘制 && 绘制态) 扫(绘制态.链);
     性能计.找点 += performance.now() - t找;
     return 近;
+  }
+
+  // 地名文字命中：文字以锚点为中心，按当前字体实际宽度做屏幕矩形。
+  // 从最上层往下找，保证与绘制层序一致；只读模型，不改变当前操作层。
+  function 找地名(px, py) {
+    const 旧模 = 模型, 旧参 = 参数;
+    let 结果 = null;
+    for (let i = 图层表.length - 1; i >= 0 && !结果; i--) {
+      const 层 = 图层表[i];
+      if (!层 || !层.可见 || !层.模型) continue;
+      const 地们 = 层.模型.地名 || [];
+      if (!地们.length) continue;
+      模型 = 层.模型;
+      参数 = 层.摆位;
+      for (let j = 地们.length - 1; j >= 0; j--) {
+        const 地 = 地们[j];
+        if (!地 || !Array.isArray(地.点)) continue;
+        const p = 平面到屏幕(地.点);
+        if (!p) continue;
+        const 盒 = 地名文字盒(地, p);
+        if (盒 && px >= 盒[0] && px <= 盒[2] && py >= 盒[1] && py <= 盒[3]) {
+          结果 = { 层, 地, 位: j, 屏: p };
+          break;
+        }
+      }
+    }
+    模型 = 旧模;
+    参数 = 旧参;
+    return 结果;
   }
 
   // 孤立点（注记）不在环/开线里，找顶点找不到；绘制工具单独给它们 12px 命中。
