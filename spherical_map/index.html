@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>地图工具</title>
-<link rel="stylesheet" href="css/页面.css" />
+<link rel="stylesheet" href="css/页面.css?v=20261205-36" />
 <script>
   /* 嵌入站点 /tools/map/ 时：显示返回键、隐藏独立版标题，并停用诊断按钮 */
   try {
@@ -32,6 +32,7 @@
     <span>小工具</span>
   </a>
   <strong class="标" id="站点标题" title="地图工具">地图工具</strong>
+  <span id="地形顶栏" class="地形顶栏" hidden></span>
   <span class="隔"></span>
   <label class="参">投影<select id="投影" class="选"></select></label>
   <span class="隔"></span>
@@ -47,7 +48,11 @@
 <main class="舞台">
   <canvas id="底图"></canvas>
   <canvas id="画布"></canvas>
+  <canvas id="地形填充画布" aria-hidden="true"></canvas>
+  <canvas id="地形画布" aria-hidden="true"></canvas>
+  <canvas id="地形悬停画布" aria-hidden="true"></canvas>
   <canvas id="套索画布" aria-hidden="true"></canvas>
+  <div id="地形高度" class="地形高度" role="status" hidden></div>
   <div class="空态" id="空态">点右下角「+」载入轮廓或底图 · 空白处拖动平移 · 滚轮缩放</div>
   <div id="测距浮窗" class="测距浮窗" role="status" aria-live="polite" hidden>
     <span class="测距名">距离</span><b id="测距值">—</b>
@@ -379,6 +384,8 @@
   <script src="js/图片.js"></script>
   <script src="js/面.js"></script>
 <script src="js/找面.js"></script>
-<script src="js/页面.js"></script>
+<script src="vendor/h3-js.umd.js"></script>
+<script src="js/地形填充.js?v=20261205-36"></script>
+<script src="js/页面.js?v=20261205-36"></script>
 </body>
 </html>

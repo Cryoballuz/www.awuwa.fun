@@ -355,6 +355,9 @@ body {
 
 #底图,
 #画布,
+#地形填充画布,
+#地形画布,
+#地形悬停画布,
 #套索画布,
 .GL直显层 {
   position: absolute;
@@ -362,6 +365,60 @@ body {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+#地形填充画布,
+#地形画布,
+#地形悬停画布 {
+  pointer-events: none;
+}
+
+/* 地形模式把原有地图内容降为灰度，给地形设色让位；地形网格本身不降灰。 */
+.舞台.地形模式 #底图,
+.舞台.地形模式 #画布,
+.舞台.地形模式 .GL直显层 {
+  filter: grayscale(1);
+}
+
+/* 地形模式不使用普通地图的投影/摆位控件，顶栏直接变成地形状态栏。 */
+.条.地形模式 > .参,
+.条.地形模式 > .隔 {
+  display: none;
+}
+
+/* 地形模式仍保留吸附与缩放，其余普通地图参数隐藏。 */
+.条.地形模式 > #吸附参,
+.条.地形模式 > #缩放参 {
+  display: inline-flex;
+}
+
+.地形顶栏 {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: 4px;
+  color: var(--墨);
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: .02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.地形高度 {
+  position: absolute;
+  z-index: 12;
+  padding: 4px 8px;
+  border: 1px solid var(--线);
+  border-radius: 6px;
+  background: var(--面);
+  color: var(--墨);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(26, 26, 26, .14);
 }
 
 /* 地球仪的面/线 GL 画布直接叠在底图与主画布之间，省掉两次全画布 drawImage。
@@ -374,6 +431,9 @@ body {
 /* 套索轨迹单独一层：拖动时只清/画这一层，不重绘整张地图 */
 #套索画布 {
   pointer-events: none;
+  /* 套索是普通透明覆盖层；禁止旧实验留下的反相/差异混合把红蓝互换。 */
+  filter: none !important;
+  mix-blend-mode: normal !important;
 }
 
 /* 底图在下面一层，负责承载世界图；画布保持透明，只画线、点、选中框 */
@@ -1659,3 +1719,33 @@ body {
 .层行.组内 { padding-left: 30px; }
 
 .层组 { padding: 6px 12px 3px; font-size: 11px; color: var(--墨淡); border-top: 1px solid var(--线); margin-top: 4px; }
+
+/* 地形是独立类别：只有分层设色的透明度可调，没有眼睛/明度/位置。 */
+.地形组 {
+  padding: 6px 12px 3px;
+  font-size: 11px;
+  color: var(--墨淡);
+  border-top: 1px solid var(--线);
+  margin-top: 4px;
+}
+.地形层行 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 7px 30px;
+  font-size: 12.5px;
+  color: var(--墨);
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+.地形层行:hover { background: var(--悬停); }
+.地形层行.选中 {
+  background: var(--选中底);
+  border-left-color: var(--强调);
+}
+.地形层名 {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
