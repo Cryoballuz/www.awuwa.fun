@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>地图工具</title>
-<link rel="stylesheet" href="css/页面.css?v=20261205-36" />
+<link rel="stylesheet" href="css/页面.css?v=20261205-39" />
 <script>
   /* 嵌入站点 /tools/map/ 时：显示返回键、隐藏独立版标题，并停用诊断按钮 */
   try {
@@ -326,6 +326,10 @@
           <span>半径</span>
           <span class="设置输入组"><input id="设置半径" type="number" min="1" step="1" inputmode="decimal" /><em>km</em></span>
         </label>
+        <label class="设置行">
+          <span>本初子午线偏移</span>
+          <span class="设置输入组"><input id="设置子午线" type="number" min="-180" max="180" step="0.01" inputmode="decimal" title="只改变经度读数，不移动画布上的内容；正数表示本初子午线在画布中心右侧，负数在左侧" /><em>°</em></span>
+        </label>
       </div>
       <div class="设置区">
         <label class="设置行">
@@ -385,7 +389,7 @@
   <script src="js/面.js"></script>
 <script src="js/找面.js"></script>
 <script src="vendor/h3-js.umd.js"></script>
-<script src="js/地形填充.js?v=20261205-36"></script>
-<script src="js/页面.js?v=20261205-36"></script>
+<script src="js/地形填充.js?v=20261205-39"></script>
+<script src="js/页面.js?v=20261205-39"></script>
 </body>
 </html>
