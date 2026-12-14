@@ -6,7 +6,7 @@
 */
 (function () {
   'use strict';
-  const 地图脚本版本 = '20261205-39';
+  const 地图脚本版本 = '20261205-41';
   window.__地图脚本版本 = 地图脚本版本;
   const K = window.地图内核;
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
@@ -3525,6 +3525,8 @@
     const 层裁剪 = !禁用层裁剪
       && (投影项.球 ? 视图.倍率 >= 8 : 平面层裁剪);
     const 平面签 = 投影项.球 ? '' : 平面视图签();
+    // 地名碰撞排布是全局的（跨图层），每帧先统一算好，逐层绘制时只查结果。
+    const 本帧地名布局 = (!探针跳过.地名 && 地名可见()) ? 屏幕地名布局(宽, 高) : null;
     for (const 层 of 图层表) {
       if (!层.可见) continue;
       // 地名文字的 ty/tx 会夹到屏幕边缘：锚点已经在屏外时，文字仍可能贴在边上可见。
@@ -3794,49 +3796,69 @@
       }
     }
 
-    // 地点标签：文字以地点为中心；未悬停/未选中时只显示文字，悬停或选中后显示可拖动的点。
+    // 地点标签：碰撞箱来自文字包围盒，重叠时按最近空位移动，并用引线指回锚点。
     const 地名们 = 模型.地名 || [];
     if (!探针跳过.地名 && 地名们.length && 地名可见()) {
       const t地 = performance.now();
       性.地数 += 地名们.length;
       冲面批(上.globalAlpha);
-      const 缩 = 参数.角径 / Math.max(1e-9, 模型.元.高);
       const 心经纬 = 投影项.球 ? K.经纬(球心方向()) : null;
       const 地选 = !!(选中 && 选中层 && 选中层.id === 层.id);
       const 悬停地 = (悬停.地名 && 悬停.地名.层 === 层) ? 悬停.地名.地 : null;
       const 点们 = [];
-      上.save();
-      上.textAlign = 'center';
-      上.textBaseline = 'middle';
-      上.lineJoin = 'round';
+      const 层项们 = [];
+      const 布局 = 本帧地名布局;
       for (const 地 of 地名们) {
         const 平面 = 地 && 地.点;
         if (!Array.isArray(平面) || !isFinite(平面[0]) || !isFinite(平面[1])) continue;
-        const 弯 = 弯点(平面, 参数.弯曲, ...弯宽高(模型));
-        const 经纬 = K.贴球面([弯], [参数.经度, 参数.纬度], 缩, -参数.旋转)[0];
-        if (心经纬 && K.角距(心经纬, 经纬) > 90) { 性.地背++; continue; }
-        const p = 到屏幕(经纬);
-        if (!p) continue;
-        // 地名锚点远离视口时整条跳过；文字现在以锚点为中心，不再向左右夹边。
-        if (p[1] < -40 || p[1] > 高 + 40 || p[0] < -360 || p[0] > 宽 + 360) continue;
-        const 倍 = 当前字号倍率();
         const 文 = String(地.文 == null ? '' : 地.文);
-        性.地屏++;
-        if (文) {
-          const 字号 = 屏幕字号(地.号);
-          上.font = 地名文字字体(地.号);
-          const 文宽 = 上.measureText(文).width;
-          性.测字++;
-          if (p[0] + 文宽 / 2 < -4 || p[0] - 文宽 / 2 > 宽 + 4) continue;
-          上.strokeStyle = 'rgba(243, 243, 243, 0.92)';
-          上.lineWidth = Math.max(2, 字号 * 0.22);
-          上.strokeText(文, p[0], p[1]);
-          上.fillStyle = 配色.墨;
-          上.fillText(文, p[0], p[1]);
-        }
+        const 项 = 文 && 布局 ? 布局.按地.get(地) : null;
+        if (文 && !项) continue;
+        let 锚 = 项 ? 项.锚 : 地名锚点屏(模型, 参数, 地, 心经纬);
+        if (!锚) { 性.地背++; continue; }
+        if (锚[1] < -40 || 锚[1] > 高 + 40 || 锚[0] < -360 || 锚[0] > 宽 + 360) continue;
+        const 倍 = 当前字号倍率();
         // 空文只可能是“新建地点”的临时层；保留点，否则输入期间完全不可见。
         // 悬停到文字上也显示点，避免只有点下去才看见锚点而误拖动。
-        if (!文 || 地选 || 地 === 悬停地) 点们.push([p[0], p[1], 3 * 倍]);
+        if (!文 || 地选 || 地 === 悬停地) {
+          点们.push([锚[0], 锚[1], 3 * 倍]);
+        }
+        if (项 && 项.显示) {
+          性.地屏++;
+          层项们.push(项);
+        }
+      }
+      if (层项们.length) {
+        上.save();
+        上.textAlign = 'center';
+        上.textBaseline = 'middle';
+        上.lineJoin = 'round';
+        const 原透明 = 上.globalAlpha;
+        上.strokeStyle = 配色.墨;
+        上.lineCap = 'round';
+        上.globalAlpha = 原透明 * 0.65;
+        for (const 项 of 层项们) {
+          const 段们 = 地名引线片段们(项, 布局);
+          if (!段们) continue;
+          上.lineWidth = Math.max(1, 项.字号 * 0.08);
+          for (const 段 of 段们) {
+            上.beginPath();
+            上.moveTo(段[0], 段[1]);
+            上.lineTo(段[2], 段[3]);
+            上.stroke();
+          }
+        }
+        上.globalAlpha = 原透明;
+        for (const 项 of 层项们) {
+          上.font = 项.字体;
+          上.strokeStyle = 'rgba(243, 243, 243, 0.92)';
+          上.lineWidth = Math.max(2, 项.字号 * 0.22);
+          上.strokeText(项.文, 项.cx, 项.cy);
+          上.fillStyle = 配色.墨;
+          上.fillText(项.文, 项.cx, 项.cy);
+          性.测字++;
+        }
+        上.restore();
       }
       if (点们.length) {
         上.fillStyle = 配色.强调;
@@ -3846,7 +3868,6 @@
           上.fill();
         }
       }
-      上.restore();
       性.地 += performance.now() - t地;
     }
 
@@ -5414,7 +5435,12 @@
       选择按下 = null;
       if (按.已选 && 按.地名) {
         if (!选中层 || 选中层.id !== 按.层.id) 设当前层(按.层.id, true, false);
-        拖拽 = { 型: '地名', 层: 按.层, 地: 按.地名.地, 位: 按.地名.位, 起: 按.起 };
+        const 锚 = 按.地名.屏;
+        拖拽 = {
+          型: '地名', 层: 按.层, 地: 按.地名.地, 位: 按.地名.位, 起: 按.起,
+          // 文字可能被避让挪开；拖文字时保持指针相对锚点的偏移，避免一点就跳回文字位置。
+          锚偏: 锚 ? [按.起[0] - 锚[0], 按.起[1] - 锚[1]] : [0, 0],
+        };
       } else if (按.已选 && 按.层) {
         if (!选中层 || 选中层.id !== 按.层.id) 设当前层(按.层.id, true, false);
         if (按.shift) {
@@ -5532,7 +5558,8 @@
 
     if (拖拽 && 拖拽.型 === '地名') {
       if (!拖拽.动 && 拖拽.起 && Math.hypot(px - 拖拽.起[0], py - 拖拽.起[1]) < 3) return;
-      const m = 屏幕到模型(px, py);
+      const 偏 = 拖拽.锚偏 || [0, 0];
+      const m = 屏幕到模型(px - 偏[0], py - 偏[1]);
       if (m && 拖拽.地) {
         拖拽.地.点 = [m[0], m[1]];
         拖拽.动 = true;
@@ -6237,20 +6264,316 @@
   function 屏幕字号(号) {
     return 基础字号像素(号) * 当前字号倍率();
   }
-  function 地名文字字体(号) {
-    return '600 ' + 屏幕字号(号) + 'px "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
+  function 地名字体串(字号) {
+    return '600 ' + 字号 + 'px "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
   }
-  // 地名文字以锚点为中心；命中盒按当前主题字号/画布字体实测，不能按点数估算。
+  function 地名文字字体(号) {
+    return 地名字体串(屏幕字号(号));
+  }
+  // 文字测量按字体 + 文本缓存；地名排布、命中盒和绘制共用同一份结果。
+  // 碰撞箱用 actualBoundingBox（真正的字形墨迹范围），不再用字号 em 框，
+  // 否则会把文字上下的行距也算进去。
+  let 地名量字上 = null;
+  const 地名测量缓存 = new Map();
+  function 地名测量(字体, 字号, 文) {
+    const 键 = 字体 + '\n' + 文;
+    const 已 = 地名测量缓存.get(键);
+    if (已 !== undefined) return 已;
+    if (!地名量字上) {
+      const c = document.createElement('canvas');
+      c.width = 1; c.height = 1;
+      地名量字上 = c.getContext('2d');
+      if (地名量字上) {
+        地名量字上.textAlign = 'center';
+        地名量字上.textBaseline = 'middle';
+      }
+    }
+    let 测 = null;
+    if (地名量字上) {
+      地名量字上.font = 字体;
+      测 = 地名量字上.measureText(文);
+    }
+    const 宽 = 测 && isFinite(测.width) ? 测.width : 0;
+    let 左 = 测 && isFinite(测.actualBoundingBoxLeft) ? 测.actualBoundingBoxLeft : NaN;
+    let 右 = 测 && isFinite(测.actualBoundingBoxRight) ? 测.actualBoundingBoxRight : NaN;
+    let 上 = 测 && isFinite(测.actualBoundingBoxAscent) ? 测.actualBoundingBoxAscent : NaN;
+    let 下 = 测 && isFinite(测.actualBoundingBoxDescent) ? 测.actualBoundingBoxDescent : NaN;
+    if (!(左 >= 0 && 右 >= 0 && 左 + 右 > 0.01)) { 左 = 宽 / 2; 右 = 宽 / 2; }
+    if (!(上 >= 0 && 下 >= 0 && 上 + 下 > 0.01)) { 上 = 字号 / 2; 下 = 字号 / 2; }
+    const 结果 = { 宽, 左, 右, 上, 下 };
+    if (地名测量缓存.size > 4096) 地名测量缓存.clear();
+    地名测量缓存.set(键, 结果);
+    return 结果;
+  }
+  function 地名碰撞边距(字号) {
+    return Math.max(0.75, 字号 * 0.08);
+  }
+  // 地名文字以锚点为中心；命中盒按文字实际墨迹范围 + 少量描边/防贴边余量。
   function 地名文字盒(地, p) {
     const 文 = String((地 && 地.文) || '');
     if (!文 || !p) return null;
     const 字号 = 屏幕字号(地.号);
-    上.save();
-    上.font = 地名文字字体(地.号);
-    const 宽 = 上.measureText(文).width;
-    上.restore();
-    const 边 = Math.max(3, 字号 * 0.18);
-    return [p[0] - 宽 / 2 - 边, p[1] - 字号 / 2 - 边, p[0] + 宽 / 2 + 边, p[1] + 字号 / 2 + 边];
+    const 字体 = 地名字体串(字号);
+    const 测 = 地名测量(字体, 字号, 文);
+    const 边 = 地名碰撞边距(字号);
+    return [p[0] - 测.左 - 边, p[1] - 测.上 - 边, p[0] + 测.右 + 边, p[1] + 测.下 + 边];
+  }
+
+  // 一个地名标签的排布项：碰撞箱是文字实际墨迹包围盒（含少量余量）。
+  function 建地名项(地, 锚, 字号, 层序, 地序, 层id) {
+    const 文 = String(地 && 地.文 != null ? 地.文 : '');
+    const 字体 = 地名字体串(字号);
+    const 测 = 地名测量(字体, 字号, 文);
+    const 边 = 地名碰撞边距(字号);
+    return {
+      地, 锚, 字号, 字体, 文, 文宽: 测.宽,
+      左: 测.左 + 边, 右: 测.右 + 边,
+      上: 测.上 + 边, 下: 测.下 + 边,
+      层序, 地序, 层id,
+      显示: false, cx: 锚[0], cy: 锚[1], 盒: null,
+    };
+  }
+
+  // 线段→轴对齐盒的参数区间（t∈[0,1]，从文字中心到锚点）。
+  function 线段过盒(cx, cy, ax, ay, 盒) {
+    const dx = ax - cx, dy = ay - cy;
+    let t0 = 0, t1 = 1;
+    if (Math.abs(dx) < 1e-9) {
+      if (cx <= 盒.x0 || cx >= 盒.x1) return null;
+    } else {
+      let a = (盒.x0 - cx) / dx, b = (盒.x1 - cx) / dx;
+      if (a > b) { const t = a; a = b; b = t; }
+      if (a > t0) t0 = a;
+      if (b < t1) t1 = b;
+      if (t0 >= t1) return null;
+    }
+    if (Math.abs(dy) < 1e-9) {
+      if (cy <= 盒.y0 || cy >= 盒.y1) return null;
+    } else {
+      let a = (盒.y0 - cy) / dy, b = (盒.y1 - cy) / dy;
+      if (a > b) { const t = a; a = b; b = t; }
+      if (a > t0) t0 = a;
+      if (b < t1) t1 = b;
+      if (t0 >= t1) return null;
+    }
+    return [t0, t1];
+  }
+  function 减区间(段们, 区) {
+    const a = 区[0], b = 区[1], 出 = [];
+    for (const [s, e] of 段们) {
+      if (b <= s || a >= e) { 出.push([s, e]); continue; }
+      if (a > s) 出.push([s, Math.min(e, a)]);
+      if (b < e) 出.push([Math.max(s, b), e]);
+    }
+    return 出.filter((x) => x[1] - x[0] > 1e-4);
+  }
+
+  // 给标签找位置：先试原位，再按半径从小到大一圈圈找；同半径里按固定角度顺序。
+  // 碰撞箱互不相交，且不能完全跑出视口；找不到位置时不显示。
+  function 排地名项(项们, 视宽, 视高, 选中层id) {
+    const 序 = 项们.slice().sort((a, b) => {
+      const a选 = a.层id === 选中层id ? 0 : 1, b选 = b.层id === 选中层id ? 0 : 1;
+      if (a选 !== b选) return a选 - b选;
+      if (Math.abs(a.字号 - b.字号) > 1e-6) return b.字号 - a.字号;
+      if (a.层序 !== b.层序) return b.层序 - a.层序;
+      return a.地序 - b.地序;
+    });
+    const 已放 = [];
+    const 格 = new Map();
+    const 格大 = 64;
+    const 格键 = (ix, iy) => ix + '|' + iy;
+    const 取桶 = (ix, iy, 建) => {
+      const k = 格键(ix, iy);
+      let a = 格.get(k);
+      if (!a && 建) { a = []; 格.set(k, a); }
+      return a;
+    };
+    const 相叠 = (盒) => {
+      const x0 = Math.floor(盒.x0 / 格大), x1 = Math.floor(盒.x1 / 格大);
+      const y0 = Math.floor(盒.y0 / 格大), y1 = Math.floor(盒.y1 / 格大);
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iy = y0; iy <= y1; iy++) {
+          const a = 格.get(格键(ix, iy));
+          if (!a) continue;
+          for (const b of a) {
+            if (盒.x0 < b.x1 && 盒.x1 > b.x0 && 盒.y0 < b.y1 && 盒.y1 > b.y0) return true;
+          }
+        }
+      }
+      return false;
+    };
+    const 记盒 = (盒) => {
+      已放.push(盒);
+      const x0 = Math.floor(盒.x0 / 格大), x1 = Math.floor(盒.x1 / 格大);
+      const y0 = Math.floor(盒.y0 / 格大), y1 = Math.floor(盒.y1 / 格大);
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iy = y0; iy <= y1; iy++) 取桶(ix, iy, true).push(盒);
+      }
+    };
+    const 试放 = (项, cx, cy) => {
+      const x0 = cx - 项.左, x1 = cx + 项.右;
+      const y0 = cy - 项.上, y1 = cy + 项.下;
+      if (x1 <= 0 || x0 >= 视宽 || y1 <= 0 || y0 >= 视高) return null;
+      const 盒 = { x0, y0, x1, y1 };
+      return 相叠(盒) ? null : 盒;
+    };
+    for (const 项 of 序) {
+      let 盒 = 试放(项, 项.锚[0], 项.锚[1]);
+      if (盒) {
+        项.cx = 项.锚[0]; 项.cy = 项.锚[1];
+      } else {
+        const 步 = Math.max(1.5, 项.字号 * 0.24);
+        const 最大移距 = Math.max(72, 项.字号 * 9);
+        const 角数 = 16;
+        const 两π = Math.PI * 2;
+        let 成 = null;
+        for (let r = 步; r <= 最大移距 + 1e-6 && !成; r += 步) {
+          for (let k = 0; k < 角数; k++) {
+            const a = k * 两π / 角数;
+            const cx = 项.锚[0] + Math.cos(a) * r;
+            const cy = 项.锚[1] + Math.sin(a) * r;
+            const 候 = 试放(项, cx, cy);
+            if (候) { 成 = { cx, cy, 盒: 候 }; break; }
+          }
+        }
+        if (成) { 项.cx = 成.cx; 项.cy = 成.cy; 盒 = 成.盒; }
+      }
+      if (盒) {
+        项.盒 = 盒;
+        项.显示 = true;
+        记盒(盒);
+      } else {
+        项.显示 = false;
+        项.盒 = null;
+      }
+    }
+    const 按地 = new Map();
+    for (const 项 of 项们) 按地.set(项.地, 项);
+    return { 项们, 已放, 格, 格大, 按地 };
+  }
+
+  // 引线在碰撞箱内部的部分不画；同时避开其它已经放好的标签箱。
+  function 地名引线片段们(项, 布局) {
+    if (!项 || !项.盒 || !项.显示) return null;
+    // 原位（未避让）不画引线；文字被挪开后，从文字墨迹包围盒的中心指向锚点。
+    if (Math.hypot(项.cx - 项.锚[0], 项.cy - 项.锚[1]) < 0.05) return null;
+    const cx = (项.盒.x0 + 项.盒.x1) / 2, cy = (项.盒.y0 + 项.盒.y1) / 2;
+    const ax = 项.锚[0], ay = 项.锚[1];
+    const dx = ax - cx, dy = ay - cy;
+    if (Math.hypot(dx, dy) < 0.05) return null;
+    let 段们 = [[0, 1]];
+    const 盒集 = new Set([项.盒]);
+    if (布局 && 布局.格 && 布局.格大 > 0) {
+      const 格大 = 布局.格大;
+      const x0 = Math.floor(Math.min(cx, ax) / 格大), x1 = Math.floor(Math.max(cx, ax) / 格大);
+      const y0 = Math.floor(Math.min(cy, ay) / 格大), y1 = Math.floor(Math.max(cy, ay) / 格大);
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iy = y0; iy <= y1; iy++) {
+          const a = 布局.格.get(ix + '|' + iy);
+          if (a) for (const b of a) 盒集.add(b);
+        }
+      }
+    } else if (布局 && 布局.已放) {
+      for (const b of 布局.已放) 盒集.add(b);
+    }
+    for (const 盒 of 盒集) {
+      const 区 = 线段过盒(cx, cy, ax, ay, 盒);
+      if (!区) continue;
+      段们 = 减区间(段们, 区);
+      if (!段们.length) break;
+    }
+    if (!段们.length) return null;
+    const 长 = Math.hypot(dx, dy);
+    const 出 = [];
+    for (const [s, e] of 段们) {
+      if ((e - s) * 长 < 0.5) continue;
+      出.push([cx + dx * s, cy + dy * s, cx + dx * e, cy + dy * e]);
+    }
+    return 出.length ? 出 : null;
+  }
+
+  function 地名锚点屏(模型, 参数, 地, 心经纬) {
+    const 平面 = 地 && 地.点;
+    if (!Array.isArray(平面) || !isFinite(平面[0]) || !isFinite(平面[1])) return null;
+    const 缩 = Number(参数.角径) / Math.max(1e-9, 模型.元.高);
+    const 弯 = 弯点(平面, 参数.弯曲, ...弯宽高(模型));
+    const 经纬 = K.贴球面([弯], [参数.经度, 参数.纬度], 缩, -参数.旋转)[0];
+    if (!经纬) return null;
+    if (心经纬 && K.角距(心经纬, 经纬) > 90) return null;
+    const p = 投影(投(经纬));
+    return p && isFinite(p[0]) && isFinite(p[1]) ? p : null;
+  }
+
+  let 屏幕地名布局缓存 = null;
+  function 屏幕地名签(宽, 高, 字倍, 选层id) {
+    const 部 = [
+      投影项.名, 视图.经度, 视图.纬度, 视图.倍率, 视图.转角 || 0,
+      球四元数.join(','), 宽, 高, 投影代, 字倍, 选层id || '',
+    ];
+    for (const 层 of 图层表) {
+      if (!层 || !层.可见 || !层.模型) continue;
+      const 地们 = 层.模型.地名 || [];
+      if (!地们.length) continue;
+      const 摆 = 层.摆位 || {}, 元 = 层.模型.元 || {};
+      部.push(层.id, 摆.经度, 摆.纬度, 摆.角径, 摆.旋转, 摆.弯曲, 元.宽, 元.高, 元.弯宽, 元.弯高, 地们.length);
+      for (const 地 of 地们) {
+        if (!地) { 部.push('-'); continue; }
+        const q = 地.点;
+        部.push(q ? q[0] : '', q ? q[1] : '', 地.文 == null ? '' : 地.文, 地.号 == null ? '' : 地.号);
+      }
+    }
+    return 部.join('|');
+  }
+  function 屏幕地名布局(宽, 高) {
+    if (!地名可见()) return null;
+    const 字倍 = 当前字号倍率();
+    const 选id = 选中层 ? 选中层.id : '';
+    const 签 = 屏幕地名签(宽, 高, 字倍, 选id);
+    if (屏幕地名布局缓存 && 屏幕地名布局缓存.签 === 签) return 屏幕地名布局缓存;
+    const 项们 = [];
+    const 心经纬 = 投影项.球 ? K.经纬(球心方向()) : null;
+    for (let 层序 = 0; 层序 < 图层表.length; 层序++) {
+      const 层 = 图层表[层序];
+      if (!层 || !层.可见 || !层.模型) continue;
+      const 地们 = 层.模型.地名 || [];
+      if (!地们.length) continue;
+      const 摆 = 层.摆位 || 默认摆位();
+      for (let 地序 = 0; 地序 < 地们.length; 地序++) {
+        const 地 = 地们[地序];
+        const 文 = String(地 && 地.文 != null ? 地.文 : '');
+        if (!文) continue;
+        const 锚 = 地名锚点屏(层.模型, 摆, 地, 心经纬);
+        if (!锚) continue;
+        if (锚[1] < -40 || 锚[1] > 高 + 40 || 锚[0] < -360 || 锚[0] > 宽 + 360) continue;
+        项们.push(建地名项(地, 锚, 屏幕字号(地.号), 层序, 地序, 层.id));
+      }
+    }
+    const 排 = 排地名项(项们, 宽, 高, 选id);
+    const 布局 = { 签, ...排 };
+    屏幕地名布局缓存 = 布局;
+    return 布局;
+  }
+  function 建导出地名布局(层们, 宽, 高, 字倍, 选层id) {
+    const 项们 = [];
+    const 心经纬 = 投影项.球 ? K.经纬(球心方向()) : null;
+    for (let 层序 = 0; 层序 < 层们.length; 层序++) {
+      const 层 = 层们[层序];
+      if (!层 || !层.模型) continue;
+      const 地们 = 层.模型.地名 || [];
+      if (!地们.length) continue;
+      const 摆 = 层.摆位 || 默认摆位();
+      for (let 地序 = 0; 地序 < 地们.length; 地序++) {
+        const 地 = 地们[地序];
+        const 文 = String(地 && 地.文 != null ? 地.文 : '');
+        if (!文) continue;
+        const 锚 = 地名锚点屏(层.模型, 摆, 地, 心经纬);
+        if (!锚) continue;
+        const 字号 = 基础字号像素(地.号) * 字倍;
+        if (!(字号 > 0)) continue;
+        项们.push(建地名项(地, 锚, 字号, 层序, 地序, 层.id));
+      }
+    }
+    return 排地名项(项们, 宽, 高, 选层id);
   }
 
   function 地点图层名(文, 号) {
@@ -7355,6 +7678,12 @@
       };
 
       const 层们 = 选模式 ? 选层们 : 图层表;
+      const 导出字倍 = 当前字号倍率() * (选模式 ? 准备.缩 : 宽 / 屏幕宽);
+      const 导出地名可见 = 选模式 ? 地名可见() : 当前地名可见;
+      const 导出地名层们 = 选模式 ? 层们 : 层们.filter((l) => l && l.可见);
+      const 导出地名布局 = 导出地名可见
+        ? 建导出地名布局(导出地名层们, 宽, 高, 导出字倍, 选中层 ? 选中层.id : '')
+        : null;
       for (const 层 of 层们) {
         if (!选模式 && !层.可见) continue;
         模型 = 层.模型;
@@ -7433,35 +7762,40 @@
         }
 
         // 地点标签是地图内容，要进 PNG；孤立注记点仍只是编辑辅助，不进成品。
-        // 低倍率隐藏规则与屏幕一致：整幅用当前屏幕倍率，选中导出用其实际导出倍率。
+        // 低倍率隐藏规则与屏幕一致；避让排布也与屏幕同一套算法，按导出字号/尺寸换算。
         const 地名们 = 模型.地名 || [];
-        if (地名们.length && (选模式 ? 地名可见() : 当前地名可见)) {
-          const 字倍 = 当前字号倍率() * (选模式 ? 准备.缩 : 宽 / 屏幕宽);
-          const 缩 = 层.摆位.角径 / Math.max(1e-9, 模型.元.高);
-          const 心经纬 = 投影项.球 ? K.经纬(球心方向()) : null;
+        if (地名们.length && 导出地名可见 && 导出地名布局) {
           ctx.save();
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.lineJoin = 'round';
+          ctx.globalAlpha = 层透明 * 0.65;
+          ctx.strokeStyle = 墨;
+          ctx.lineCap = 'round';
           for (const 地 of 地名们) {
-            if (!地 || !Array.isArray(地.点)) continue;
-            const 弯 = 弯点(地.点, 层.摆位.弯曲, ...弯宽高(模型));
-            const 经纬 = K.贴球面([弯], [层.摆位.经度, 层.摆位.纬度], 缩, -层.摆位.旋转)[0];
-            if (心经纬 && K.角距(心经纬, 经纬) > 90) continue;
-            const p = 到屏(经纬);
-            if (!p) continue;
+            const 项 = 导出地名布局.按地.get(地);
+            if (!项 || !项.显示) continue;
+            const 段们 = 地名引线片段们(项, 导出地名布局);
+            if (!段们) continue;
+            ctx.lineWidth = Math.max(1, 项.字号 * 0.08);
+            for (const 段 of 段们) {
+              ctx.beginPath();
+              ctx.moveTo(段[0], 段[1]);
+              ctx.lineTo(段[2], 段[3]);
+              ctx.stroke();
+            }
+          }
+          ctx.globalAlpha = 层透明;
+          for (const 地 of 地名们) {
+            const 项 = 导出地名布局.按地.get(地);
+            if (!项 || !项.显示) continue;
             ctx.globalAlpha = 层透明;
-            const 文 = String(地.文 == null ? '' : 地.文);
-            if (!文) continue;
-            const 字号 = 基础字号像素(地.号) * 字倍;
-            ctx.font = '600 ' + 字号 + 'px "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif';
-            const 文宽 = ctx.measureText(文).width;
-            if (p[0] + 文宽 / 2 < -4 || p[0] - 文宽 / 2 > 宽 + 4) continue;
+            ctx.font = 项.字体;
             ctx.strokeStyle = 'rgba(243, 243, 243, 0.92)';
-            ctx.lineWidth = Math.max(1, 字号 * 0.22);
-            ctx.strokeText(文, p[0], p[1]);
+            ctx.lineWidth = Math.max(1, 项.字号 * 0.22);
+            ctx.strokeText(项.文, 项.cx, 项.cy);
             ctx.fillStyle = 墨;
-            ctx.fillText(文, p[0], p[1]);
+            ctx.fillText(项.文, 项.cx, 项.cy);
           }
           ctx.restore();
         }
@@ -8976,34 +9310,30 @@
     return 近;
   }
 
-  // 地名文字命中：文字以锚点为中心，按当前字体实际宽度做屏幕矩形。
+  // 地名文字命中：按当前排布后的碰撞箱判断（被移到别处或隐藏的地名也在同一布局里）。
   // 从最上层往下找，保证与绘制层序一致；只读模型，不改变当前操作层。
   function 找地名(px, py) {
     if (!地名可见()) return null;
-    const 旧模 = 模型, 旧参 = 参数;
-    let 结果 = null;
-    for (let i = 图层表.length - 1; i >= 0 && !结果; i--) {
+    const [宽, 高] = 尺寸();
+    const 布局 = 屏幕地名布局(宽, 高);
+    if (!布局) return null;
+    for (let i = 图层表.length - 1; i >= 0; i--) {
       const 层 = 图层表[i];
       if (!层 || !层.可见 || !层.模型) continue;
       const 地们 = 层.模型.地名 || [];
       if (!地们.length) continue;
-      模型 = 层.模型;
-      参数 = 层.摆位;
       for (let j = 地们.length - 1; j >= 0; j--) {
         const 地 = 地们[j];
         if (!地 || !Array.isArray(地.点)) continue;
-        const p = 平面到屏幕(地.点);
-        if (!p) continue;
-        const 盒 = 地名文字盒(地, p);
-        if (盒 && px >= 盒[0] && px <= 盒[2] && py >= 盒[1] && py <= 盒[3]) {
-          结果 = { 层, 地, 位: j, 屏: p };
-          break;
+        const 项 = 布局.按地.get(地);
+        if (!项 || !项.显示 || !项.盒) continue;
+        const 盒 = 项.盒;
+        if (px >= 盒.x0 && px <= 盒.x1 && py >= 盒.y0 && py <= 盒.y1) {
+          return { 层, 地, 位: j, 屏: [项.锚[0], 项.锚[1]] };
         }
       }
     }
-    模型 = 旧模;
-    参数 = 旧参;
-    return 结果;
+    return null;
   }
 
   // 孤立点（注记）不在环/开线里，找顶点找不到；绘制工具单独给它们 12px 命中。
