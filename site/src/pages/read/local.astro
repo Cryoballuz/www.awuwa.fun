@@ -136,6 +136,7 @@ import '../../styles/文章页.css';
     });
 
     const 片们: string[] = [];
+    const 是EPUB书 = 书.来源 === 'epub';
     for (const 章 of 书.章节) {
       const 有标题 = /^\s*<h1[\s>]/i.test(章.html);
       const 头 = 章.标题 && !有标题 ? `<h1>${章.标题}</h1>` : '';
@@ -150,7 +151,13 @@ import '../../styles/文章页.css';
         这样最终每两章之间**永远只有一条**，且样式统一（.章界）
       */
       const 文 = 换资源(章.html).replace(/<hr\s*\/?>\s*$/i, '').trimEnd();
-      片们.push(`<section class="epub-章">\n${头}${文}\n</section>`);
+      if (是EPUB书) {
+        片们.push(`<section class="epub-章">\n${头}${文}\n</section>`);
+      } else {
+        // md / txt 与在线 md 文章页保持同样的顶层结构（标题、段落直接挂在 .正文 下），
+        // 这样横排翻页的 7 页窗口可以按段落切分；不要整章套一个 <section> 导致窗口失效。
+        片们.push(`${头}${文}`);
+      }
     }
     if (正文) 正文.innerHTML = 片们.join('\n\n<hr class="章界" />\n\n');
 
@@ -162,6 +169,9 @@ import '../../styles/文章页.css';
       （不然最后一条分隔线后面什么都没有，看上去就是"一条线悬在最后"）
     */
     收尾文末(正文);
+
+    // 标明来源（epub / md / txt）：翻页窗口化只用于 md/txt；本地 epub 即使没有自带样式也必须保持整本渲染
+    document.documentElement.setAttribute('data-来源', 书.来源);
 
     // 目录：ReaderUI 初始化时正文还是空的，所以这里重建一次
     if (目录列表) {

@@ -52,6 +52,15 @@ const 滑杆们 = [
   { 变量: '--reader-tracking', 名称: '字间距', 最小: -0.3, 最大: 0.3, 步: 0.01, 默认: 0, 小数: 2, 单位: ' 倍', css单位: 'em' },
 ];
 
+/** 属性开关：写到 <html> 的 data-* 属性上，横排/竖排共享（不分套） */
+const 属性开关们 = [
+  {
+    属性: 'data-page-anim',
+    名称: '翻页动画',
+    默认开: true,
+  },
+];
+
 /** 开关：开/关各对应一个 CSS 值 */
 const 开关们 = [
   {
@@ -186,6 +195,19 @@ const 分段们 = [
 
   <!-- ── 开关 ─────────────────────────────────────────────── -->
   <section class="分组">
+    {
+      属性开关们.map((t) => (
+        <label class="开关行">
+          <span class="开关名">{t.名称}</span>
+          <input
+            type="checkbox"
+            data-attr={t.属性}
+            data-default={t.默认开 ? 1 : 0}
+            checked={t.默认开}
+          />
+        </label>
+      ))
+    }
     {
       开关们.map((t) => (
         <>
@@ -790,8 +812,12 @@ const 分段们 = [
     const 开关们 = Array.from(
       面板.querySelectorAll<HTMLInputElement>('input[type=checkbox][data-var]'),
     );
-    // 分段类控件：值写到 <html> 的属性上（如 data-scroll = vertical / horizontal）
-    const 分段们 = Array.from(面板.querySelectorAll<HTMLInputElement>('input[data-attr]'));
+    // 属性开关：checkbox + data-attr（横竖排共享，如 data-page-anim = on / off）
+    const 属性开关们 = Array.from(
+      面板.querySelectorAll<HTMLInputElement>('input[type=checkbox][data-attr]'),
+    );
+    // 分段类控件：radio + data-attr（值写到 <html> 属性，如 data-scroll = vertical / horizontal）
+    const 分段们 = Array.from(面板.querySelectorAll<HTMLInputElement>('input[type=radio][data-attr]'));
     const 恢复按钮 = 面板.querySelector<HTMLButtonElement>('[data-reader-reset]');
 
     /**
@@ -831,6 +857,10 @@ const 分段们 = [
         映射[带前缀(开关.dataset.var)] = 开关.checked
           ? (开关.dataset.on ?? '')
           : (开关.dataset.off ?? '');
+      }
+      for (const 开关 of 属性开关们) {
+        const 属性 = 开关.dataset.attr;
+        if (属性) 映射[属性] = 开关.checked ? 'on' : 'off';
       }
       for (const 单选 of 分段们) {
         const 属性 = 单选.dataset.attr;
@@ -892,6 +922,7 @@ const 分段们 = [
     function 置为默认() {
       for (const 滑杆 of 滑杆们) 滑杆.value = 默认值(滑杆) ?? 滑杆.value;
       for (const 开关 of 开关们) 开关.checked = 默认值(开关) === '1';
+      for (const 开关 of 属性开关们) 开关.checked = 开关.dataset.default === '1';
       for (const 单选 of 分段们) 单选.checked = 单选.dataset.default === '1';
     }
 
@@ -971,6 +1002,14 @@ const 分段们 = [
         }
       }
 
+      // 属性开关：以 <html> 上已应用的属性为准（没有则默认开）
+      for (const 开关 of 属性开关们) {
+        const 属性 = 开关.dataset.attr ?? '';
+        const 已应用 = 根.getAttribute(属性);
+        if (已应用 === 'on' || 已应用 === 'off') 开关.checked = 已应用 === 'on';
+        else 开关.checked = 开关.dataset.default === '1';
+      }
+
       // 分段控件：以内联脚本已经写好的属性为准
       for (const 单选 of 分段们) {
         const 属性 = 单选.dataset.attr ?? '';
@@ -987,6 +1026,7 @@ const 分段们 = [
     // ── 事件 ────────────────────────────────────────────────
     for (const 滑杆 of 滑杆们) 滑杆.addEventListener('input', 立即生效);
     for (const 开关 of 开关们) 开关.addEventListener('change', 立即生效);
+    for (const 开关 of 属性开关们) 开关.addEventListener('change', 立即生效);
     for (const 单选 of 分段们) {
       // 「文字方向」单独处理：换了方向要连带把**那一套**排版值装上来
       if (单选.dataset.attr === 'data-writing') {

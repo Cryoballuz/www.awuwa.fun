@@ -1222,8 +1222,40 @@ import TypePanel from './TypePanel.astro';
         return 盒.left - (区盒.right - 留白); // ④ 参照 = 容器右边（竖排起点在右）
       }
 
+      /** 窗口化翻页时：按全文测量得到的标题起始页排序（不在当前窗口 DOM 里的标题也能定位）*/
+      function 标题页序列(): Array<{ 项: HTMLButtonElement; 页: number }> {
+        const 出: Array<{ 项: HTMLButtonElement; 页: number }> = [];
+        for (const 项 of 项们) {
+          const 页 = 标题页表.get(项.dataset.目标 ?? '');
+          if (页 !== undefined) 出.push({ 项, 页 });
+        }
+        return 出;
+      }
+
+      function 当前标题序(序列: Array<{ 项: HTMLButtonElement; 页: number }>): number {
+        let 序 = -1;
+        for (let i = 0; i < 序列.length; i++) {
+          if (序列[i].页 <= 页号) 序 = i;
+          else break;
+        }
+        return 序;
+      }
+
       /** 当前章 = 「已过」里**最小的非负数**；全都还没到就取第一章 */
       function 更新高亮() {
+        if (是翻页() && 标题页表.size) {
+          const 序列 = 标题页序列();
+          if (序列.length) {
+            const 序 = Math.max(0, 当前标题序(序列));
+            const 目标 = 序列[序].项;
+            if (目标 !== 当前项) {
+              当前项?.removeAttribute('aria-current');
+              目标.setAttribute('aria-current', 'true');
+              当前项 = 目标;
+            }
+            return;
+          }
+        }
         let 目标: HTMLButtonElement | null = null;
         let 最小过 = Number.POSITIVE_INFINITY;
         for (const 项 of 项们) {
@@ -1253,8 +1285,13 @@ import TypePanel from './TypePanel.astro';
         const 项 = t.closest<HTMLElement>('.目录项');
         const 目标 = 项?.dataset.目标;
         if (!目标) return;
-        // 不用 behavior:'smooth' —— 平滑滚动依赖浏览器产出帧，不稳；跳转要可靠。
-        document.getElementById(目标)?.scrollIntoView({ block: 'start', inline: 'start' });
+        const 目标页 = 标题页表.get(目标);
+        if (是翻页() && 目标页 !== undefined) {
+          跳到页(目标页);
+        } else {
+          // 不用 behavior:'smooth' —— 平滑滚动依赖浏览器产出帧，不稳；跳转要可靠。
+          document.getElementById(目标)?.scrollIntoView({ block: 'start', inline: 'start' });
+        }
         更新高亮();
       });
 
@@ -1308,7 +1345,6 @@ import TypePanel from './TypePanel.astro';
 
       function 显示胶囊() {
         if (!胶囊) return;
-        const 文 = (中央那章()?.textContent ?? '').trim();
         /*
           用户 2026-10-17 第 4 条：「**两个都要显示**，用很小的字即可」
           · 翻页模式：显示「页码 / 总页 · 百分比」✓
@@ -1318,8 +1354,9 @@ import TypePanel from './TypePanel.astro';
         if (是翻页()) {
           const 总 = Math.max(1, 总页());
           胶囊.textContent = `${页号 + 1} / ${总} 页 · ${Math.round(读进度() * 100)}%`;
-        } else if (文) {
-          胶囊.textContent = 文;
+        } else {
+          const 文 = (中央那章()?.textContent ?? '').trim();
+          if (文) 胶囊.textContent = 文;
         }
         胶囊.hidden = false;
         胶囊.setAttribute('data-显示', '1');
@@ -1476,8 +1513,13 @@ import TypePanel from './TypePanel.astro';
         if (是翻页()) {
           排页面();
           const 总 = Math.max(1, 总页());
-          页号 = Math.min(总 - 1, Math.max(0, Math.round(比 * (总 - 1))));
-          应用位移();
+          const 目标 = Math.min(总 - 1, Math.max(0, Math.round(比 * (总 - 1))));
+          if (窗口启用) {
+            窗口到达(目标, { 从页: 页号, 动画: false });
+          } else {
+            页号 = 目标;
+            应用位移();
+          }
           return;
         }
         滚到比例(比);
@@ -1836,6 +1878,20 @@ import TypePanel from './TypePanel.astro';
        *       （倒数第一个是本章自己的开头，跳过它才是"上一章"）✓
        */
       function 跳章(方向: number): void {
+        if (是翻页() && 标题页表.size) {
+          const 序列 = 标题页序列();
+          if (!序列.length) return;
+          const 序 = Math.max(0, 当前标题序(序列));
+          if (方向 > 0) {
+            if (序 >= 序列.length - 1) return;
+            跳到页(序列[序 + 1].页);
+          } else {
+            if (序 <= 1) return; // 序 1 通常是第一章，再往前是书名/没有上一章
+            跳到页(序列[序 - 1].页);
+          }
+          更新高亮();
+          return;
+        }
         const 各处 = 项们
           .map((项) => document.getElementById(项.dataset.目标 ?? ''))
           .filter((x): x is HTMLElement => !!x);
@@ -1858,6 +1914,13 @@ import TypePanel from './TypePanel.astro';
       /** 到头了就置灰（用户要求"边界状态正确"）*/
       /** 到边界就置灰 —— 判据与 `跳章()` **完全同一套**（都看位置）✓ */
       function 同步章节钮(): void {
+        if (是翻页() && 标题页表.size) {
+          const 序列 = 标题页序列();
+          const 序 = Math.max(0, 当前标题序(序列));
+          if (上章钮) 上章钮.disabled = 序 <= 1;
+          if (下章钮) 下章钮.disabled = !序列.length || 序 >= 序列.length - 1;
+          return;
+        }
         const 各处 = 项们
           .map((项) => document.getElementById(项.dataset.目标 ?? ''))
           .filter((x): x is HTMLElement => !!x);
@@ -1928,6 +1991,27 @@ import TypePanel from './TypePanel.astro';
       /** 一页的位移步长（px）*/
       let 页步 = 0;
 
+      /*
+        ── .md 横排翻页的 7 页窗口化（2026-12-16 用户要求）──────────
+        · .epub（<html data-epub>）保持整本渲染 + 原 CSS transform 过渡
+        · .md / .txt 横排翻页时只保留「当前页 + 前 3 页 + 后 3 页」附近内容：
+          页面夹视口一页两栏，窗口以当前页为中心，DOM 里只放约 8 页（含锚点页），
+          `.正文` 宽度从十几万 px 降到约 9 千 px，浏览器可正常合成/绘制，翻页不再卡。
+        · 窗口按“块边界 + 顶部垫片”重建，保持与原全文逐栏一致的排版（不会重排错位）。
+        · 块元们 保存的是**全文**所有顶层块（元素 + 原栏/页/列内顶），窗口切换时复用这些元素。
+      */
+      type 块元 = { el: HTMLElement; 栏: number; 页: number; 顶: number };
+      const 窗口半径 = 3;
+      const 窗口中心偏移 = 4; // 当前页固定在窗口第 4 页（索引 4），前面 3 个完整页、后面 3 个
+      let 窗口启用 = false;
+      let 窗口暂停 = false; // 页内搜索时临时恢复全文
+      let 块元们: 块元[] = [];
+      let 全局总页数 = 1;
+      let 窗口锚页 = 0;
+      let 窗口起始块 = 0;
+      let 窗口结束块 = -1;
+      const 标题页表 = new Map<string, number>();
+
       /** 裁切用的「页面夹」—— 换算页号时的坐标原点 ✓ */
       const 夹子元素 = (): HTMLElement | null => 正文区.querySelector<HTMLElement>('.页面夹');
 
@@ -1945,9 +2029,11 @@ import TypePanel from './TypePanel.astro';
         /* 竖排看纵向、横排看横向（位移方向不同）*/
         const 盒 = el.getBoundingClientRect();
         const 夹盒 = 夹.getBoundingClientRect();
+        const 锚页 = 窗口启用 ? 窗口锚页 : 0;
+        const 局页 = 页号 - 锚页;
         const 相对 = 是竖排()
-          ? 盒.top + 页号 * 页步 - 夹盒.top
-          : 盒.left + 页号 * 页步 - 夹盒.left;
+          ? 盒.top + 局页 * 页步 - 夹盒.top
+          : 盒.left + 局页 * 页步 - 夹盒.left;
         /*
           ⚠️⚠️ 这里必须是 floor，**不能 round**（2026-10-27 实测）
           两栏一页时，右栏里的标题 / 高亮一律落在「k × 页步 + 页步/2」✗
@@ -1958,14 +2044,19 @@ import TypePanel from './TypePanel.astro';
           离页边界还有半像素以上的内容不会被推去下一页 ✓
         */
         const 页 = Math.floor((相对 + 0.5) / 页步);
-        return Math.max(0, Math.min(Math.max(0, 总页() - 1), 页));
+        return Math.max(0, Math.min(Math.max(0, 总页() - 1), 页 + 锚页));
       }
 
       /** ★唯一入口★ 跳到第 n 页（目录 / 搜索 / **进度条拖动**共用）*/
       function 跳到页(n: number): void {
         if (!是翻页()) return;
-        页号 = Math.max(0, Math.min(Math.max(0, 总页() - 1), n));
-        应用位移();
+        const 目标 = Math.max(0, Math.min(Math.max(0, 总页() - 1), n));
+        if (窗口启用) {
+          窗口到达(目标, { 从页: 页号, 动画: false });
+        } else {
+          页号 = 目标;
+          应用位移();
+        }
         /*
           ⚠️ 这里必须亮胶囊 ✓（用户 2026-10-17：「手机端拖动进度条没有什么显示」）
           拖动进度条 → 跳到比例() → 跳到页() ✓ 这条路径**没有滚动事件** ✗
@@ -1978,14 +2069,16 @@ import TypePanel from './TypePanel.astro';
       function 应用位移(): void {
         const 文 = 正文元素();
         if (!文) return;
+        const 锚页 = 窗口启用 ? 窗口锚页 : 0;
+        const 局页 = 页号 - 锚页;
         /* 竖排：整页上移（裁切由 .页面夹 负责）*/
         if (是竖排()) {
-          文.style.transform = `translateY(${-页号 * 页步}px)`;
+          文.style.transform = `translateY(${-局页 * 页步}px)`;
           延迟存位置();
           画进度();
           return;
         }
-        文.style.transform = `translateX(${-页号 * 页步}px)`;
+        文.style.transform = `translateX(${-局页 * 页步}px)`;
           延迟存位置();
         /*
           ⚠️ 翻页模式下**没有滚动事件** ✗ → `画进度()` 永远不会被调 ✓
@@ -1997,8 +2090,211 @@ import TypePanel from './TypePanel.astro';
 
       const 正文元素 = (): HTMLElement | null => 正文区.querySelector<HTMLElement>('.正文');
 
+      /** 是否是“.md 横排翻页”走窗口化的书（epub 一律保持整本 + 原翻页逻辑）*/
+      function 是窗口书(): boolean {
+        if (!是翻页() || 是竖排()) return false;
+        const 根元素 = document.documentElement;
+        // 仓库 epub 挂 data-epub；本地 epub 挂 data-来源="epub"（即使没有自带样式）。
+        // epub 保持整本 + 原翻页逻辑；其余 md / txt 才走 7 页窗口。
+        if (根元素.hasAttribute('data-epub')) return false;
+        if (根元素.getAttribute('data-来源') === 'epub') return false;
+        return true;
+      }
+
+      function 窗口可动(): boolean {
+        return document.documentElement.getAttribute('data-page-anim') !== 'off' && !减动.matches;
+      }
+
+      /** 退出窗口，恢复全文子节点（切到竖排/连续滚动时用）*/
+      function 退出窗口(): void {
+        if (!窗口启用 && !窗口暂停) return;
+        const 文 = 正文元素();
+        if (文 && 块元们.length) {
+          文.textContent = '';
+          for (const m of 块元们) {
+            m.el.style.marginTop = '';
+            文.appendChild(m.el);
+          }
+        }
+        窗口启用 = false;
+        窗口暂停 = false;
+        窗口锚页 = 0;
+        窗口起始块 = 0;
+        窗口结束块 = -1;
+        块元们 = [];
+      }
+
+      /** 页内搜索临时恢复全文（保留块元缓存，关闭搜索后再重建窗口）*/
+      function 搜索暂停窗口化(): void {
+        if (!窗口启用 || !是窗口书()) return;
+        const 文 = 正文元素();
+        if (!文) return;
+        文.textContent = '';
+        for (const m of 块元们) {
+          m.el.style.marginTop = '';
+          文.appendChild(m.el);
+        }
+        窗口启用 = false;
+        窗口暂停 = true;
+        const 旧过渡 = 文.style.transition;
+        文.style.transition = 'none';
+        应用位移(); // 窗口启用=false → 按全文页号位移
+        void 正文区.offsetHeight;
+        文.style.transition = 旧过渡;
+      }
+
+      /** 页内搜索关闭：按当前全文页号重新套上 7 页窗口 */
+      function 搜索恢复窗口化(): void {
+        if (!窗口暂停) return;
+        窗口暂停 = false;
+        if (!是翻页() || !是窗口书() || !块元们.length) return;
+        const 文 = 正文元素();
+        if (!文) return;
+        const 旧过渡 = 文.style.transition;
+        文.style.transition = 'none';
+        页号 = Math.min(Math.max(0, 页号), Math.max(1, 全局总页数) - 1);
+        建窗(页号);
+        const 局部页 = 页号 - 窗口锚页;
+        文.style.transform = `translateX(${-局部页 * 页步}px)`;
+        void 正文区.offsetHeight;
+        文.style.transition = 旧过渡;
+        延迟存位置();
+        画进度();
+        更新高亮();
+        同步章节钮();
+      }
+
+      /** 全文测量：记录每个顶层块的起始栏/页/列内顶，并算出全局总页数（只在进入翻页/改字号/resize 时跑）*/
+      function 测量全文并取块(): boolean {
+        const 文 = 正文元素();
+        if (!文 || 页步 <= 0) return false;
+        const cs = getComputedStyle(文);
+        const 栏数 = Math.max(1, Math.round(Number(cs.columnCount) || 1));
+        const 宽 = 文.getBoundingClientRect().width || parseFloat(cs.width) || 0;
+        const 缝 = parseFloat(cs.columnGap) || 0;
+        const 栏宽 = (宽 - 缝 * (栏数 - 1)) / 栏数;
+        const 栏周期 = 栏宽 + 缝;
+        if (栏周期 <= 0) return false;
+        void 文.scrollWidth;
+        const 盒 = 文.getBoundingClientRect();
+        const 儿 = Array.from(文.children).filter((el): el is HTMLElement => el instanceof HTMLElement);
+        if (!儿.length) return false;
+        const 新块: 块元[] = [];
+        标题页表.clear();
+        for (const el of 儿) {
+          const rs = el.getClientRects();
+          let 首 = rs.length ? rs[0] : el.getBoundingClientRect();
+          // 跨栏元素会有多个片段：取最左（同列取最上）的第一片段
+          for (let i = 1; i < rs.length; i++) {
+            const r = rs[i];
+            if (r.left < 首.left - 0.5 || (Math.abs(r.left - 首.left) <= 0.5 && r.top < 首.top)) 首 = r;
+          }
+          const 栏 = Math.max(0, Math.round((首.left - 盒.left) / 栏周期));
+          const 页 = Math.floor(栏 / 栏数);
+          const 顶 = Math.max(0, 首.top - 盒.top);
+          新块.push({ el, 栏, 页, 顶 });
+          if (el.tagName === 'H1' && el.id) 标题页表.set(el.id, 页);
+        }
+        块元们 = 新块;
+        全局总页数 = Math.max(1, Math.ceil((文.scrollWidth - 2) / 页步));
+        const 末 = 新块[新块.length - 1];
+        if (末) 全局总页数 = Math.max(全局总页数, 末.页 + 1);
+        return true;
+      }
+
+      /** 以目标页为中心重建窗口 DOM（只保留锚点页～目标页+3 的顶层块）*/
+      function 建窗(目标页: number): void {
+        const 文 = 正文元素();
+        if (!文 || !块元们.length) return;
+        const 总 = Math.max(1, 全局总页数);
+        const 目标 = Math.min(总 - 1, Math.max(0, Math.round(目标页)));
+        const cs = getComputedStyle(文);
+        const 每页栏数 = Math.max(1, Math.round(Number(cs.columnCount) || 1));
+        const 理想锚页 = Math.max(0, 目标 - 窗口中心偏移);
+        let s = -1;
+        if (理想锚页 === 0) {
+          s = 块元们.findIndex((m) => m.栏 % 每页栏数 === 0 && m.页 === 0);
+        } else {
+          s = 块元们.findIndex((m) => m.栏 % 每页栏数 === 0 && m.页 === 理想锚页);
+          if (s < 0) {
+            for (let i = 块元们.length - 1; i >= 0; i--) {
+              const m = 块元们[i];
+              if (m.栏 % 每页栏数 === 0 && m.页 < 理想锚页) {
+                s = i;
+                break;
+              }
+            }
+          }
+        }
+        if (s < 0) s = 0;
+        const 锚元 = 块元们[s];
+        const 锚页 = 锚元.页;
+        const 末页 = Math.min(总 - 1, 目标 + 窗口半径);
+        let e = s;
+        for (let i = s; i < 块元们.length; i++) {
+          if (块元们[i].页 <= 末页) e = i;
+          else break;
+        }
+        文.textContent = '';
+        if (锚元.顶 > 0.01) {
+          const 垫 = document.createElement('div');
+          垫.setAttribute('data-翻页窗口垫', '');
+          垫.setAttribute('aria-hidden', 'true');
+          垫.style.cssText = `height:${锚元.顶}px;margin:0;padding:0;border:0;break-inside:avoid;pointer-events:none;`;
+          文.appendChild(垫);
+        }
+        for (let i = s; i <= e; i++) {
+          const el = 块元们[i].el;
+          el.style.marginTop = i === s ? '0' : '';
+          文.appendChild(el);
+        }
+        窗口启用 = true;
+        窗口暂停 = false;
+        窗口锚页 = 锚页;
+        窗口起始块 = s;
+        窗口结束块 = e;
+        void 文.offsetWidth;
+      }
+
+      /** 窗口模式下到达目标页；相邻翻页时从“从页”滑到“目标页”，其它情况瞬时到位 */
+      function 窗口到达(目标页: number, 选项: { 从页?: number; 动画?: boolean } = {}): void {
+        const 文 = 正文元素();
+        if (!文) return;
+        const 总 = Math.max(1, 全局总页数);
+        const 目标 = Math.min(总 - 1, Math.max(0, Math.round(目标页)));
+        if (!块元们.length) {
+          页号 = 目标;
+          应用位移();
+          return;
+        }
+        const 从页 = 选项.从页 ?? 页号;
+        const 旧过渡 = 文.style.transition;
+        const 做动画 = !!选项.动画 && 从页 !== 目标 && 窗口可动();
+        文.style.transition = 'none';
+        建窗(目标);
+        const 新局部 = 目标 - 窗口锚页;
+        const 旧局部 = 从页 - 窗口锚页;
+        if (做动画 && 旧局部 !== 新局部) {
+          // 先把旧页放进新窗口（无动画）并强制刷新，再恢复过渡滑到新页
+          页号 = 从页;
+          文.style.transform = `translateX(${-旧局部 * 页步}px)`;
+          void 正文区.offsetHeight;
+          文.style.transition = 旧过渡;
+          页号 = 目标;
+          应用位移();
+        } else {
+          页号 = 目标;
+          应用位移();
+          void 正文区.offsetHeight;
+          文.style.transition = 旧过渡;
+        }
+        更新高亮();
+        同步章节钮();
+      }
+
       /** 一共多少页：内容总宽 ÷ 页宽 ✓ */
       function 总页(): number {
+        if (窗口启用) return Math.max(1, 全局总页数);
         const 文 = 正文元素();
         const 宽 = 页步;
         if (!文 || 宽 <= 0) return 1;
@@ -2040,6 +2336,9 @@ import TypePanel from './TypePanel.astro';
         if (!是翻页()) return;
         const 文0 = 正文元素();
         if (!文0) return;
+        // 进入排页面前若在窗口态：先恢复全文（随后按需重新测量并建窗）
+        if (窗口启用) 退出窗口();
+        窗口暂停 = false;
         /*
           ⚠️ 先统一清空上一次排版的内联样式，再按当前模式重排
           不清的话：横排的 translateX / 页宽、竖排的单栏 / 位移会互相残留 ✗
@@ -2129,9 +2428,24 @@ import TypePanel from './TypePanel.astro';
           1 栏时缝为 0 → 步长 = 页宽 ✓
         */
         页步 = 页宽 + (栏数 > 1 ? 缝 : 0);
-        应用位移();
         正文区.style.setProperty('--页上', '60px');
         正文区.style.setProperty('--页下', '44px');
+
+        if (是窗口书()) {
+          // md 横排翻页：全文只用于一次性测量；实际 DOM 只保留 7 页窗口（含锚点页约 8 页）
+          const 旧过渡 = 文.style.transition;
+          文.style.transition = 'none';
+          if (测量全文并取块()) {
+            页号 = Math.min(Math.max(0, Math.round(页号)), Math.max(1, 全局总页数) - 1);
+            窗口到达(页号, { 从页: 页号, 动画: false });
+            void 正文区.offsetHeight;
+            文.style.transition = 旧过渡;
+            return;
+          }
+          文.style.transition = 旧过渡;
+        }
+
+        应用位移();
         页号 = Math.min(Math.max(0, 页号), 总页() - 1);
         应用位移();
       }
@@ -2139,10 +2453,15 @@ import TypePanel from './TypePanel.astro';
 
       function 翻一页(方向: number): void {
         if (!是翻页()) return;
+        const 旧页 = 页号;
         const 新 = Math.min(总页() - 1, Math.max(0, 页号 + 方向));
         if (新 === 页号) return;
-        页号 = 新;
-        应用位移();
+        if (窗口启用) {
+          窗口到达(新, { 从页: 旧页, 动画: true });
+        } else {
+          页号 = 新;
+          应用位移();
+        }
         显示胶囊(); // 翻一页就亮一下"第 N / M 页 · P%" ✓
         if (是触摸端()) void import('../../lib/界面收起').then((m) => m.收起界面());
         // 翻页动作一律收起控件
@@ -2315,8 +2634,13 @@ import TypePanel from './TypePanel.astro';
             排页面();
             const 总 = Math.max(1, 总页());
             /* 总页=1 说明布局还没就绪，保持第 0 页，不要按比例瞎跳 */
-            页号 = 总 <= 1 ? 0 : Math.min(总 - 1, Math.max(0, Math.round(当进度 * (总 - 1))));
-            应用位移();
+            const 目标页 = 总 <= 1 ? 0 : Math.min(总 - 1, Math.max(0, Math.round(当进度 * (总 - 1))));
+            if (窗口启用) {
+              窗口到达(目标页, { 从页: 页号, 动画: false });
+            } else {
+              页号 = 目标页;
+              应用位移();
+            }
             /*
               ⚠️ 切换后布局可能还要再稳一两帧（CSS 应用、字体回流、图片尺寸）
               只算一次会量到临时高度（实测 87 页变 48 页）→ 多次校正
@@ -2339,6 +2663,7 @@ import TypePanel from './TypePanel.astro';
             切换中 = false;
           });
         } else {
+          退出窗口();
           try {
             const 设 = JSON.parse(localStorage.getItem('awuwa.reader') || '{}') as Record<string, string>;
             根.setAttribute('data-scroll', 设['data-scroll'] === 'horizontal' ? 'horizontal' : 'vertical');
@@ -2413,8 +2738,13 @@ import TypePanel from './TypePanel.astro';
         window.requestAnimationFrame(() => {
           排页面();
           const 新总 = 总页();
-          页号 = Math.min(新总 - 1, Math.max(0, Math.round(比例 * 新总)));
-          应用位移();
+          const 目标 = Math.min(新总 - 1, Math.max(0, Math.round(比例 * 新总)));
+          if (窗口启用) {
+            窗口到达(目标, { 从页: 页号, 动画: false });
+          } else {
+            页号 = 目标;
+            应用位移();
+          }
           /*
             改窗口后布局可能还要再稳一帧（字体回流、滚动条出现/消失都会改尺寸）
             → 再补两次位移，避免停在差半栏的中间态
@@ -2495,6 +2825,24 @@ import TypePanel from './TypePanel.astro';
         attributes: true,
         attributeFilter: ['data-writing', 'data-scroll', 'style'],
       });
+      // 页内搜索打开/关闭：md 横排窗口化时临时恢复全文供全文搜索，关闭后回到 7 页窗口
+      window.addEventListener('页内搜索-将开', () => {
+        搜索暂停窗口化();
+      });
+      window.addEventListener('页内搜索-关', () => {
+        搜索恢复窗口化();
+      });
+
+      // 字体真正加载/回退完成可能改变行宽与分页：窗口化需要重新测量全文并重建当前窗口
+      if (document.fonts) {
+        const 字体重排 = () => {
+          if (!是翻页() || !是窗口书()) return;
+          排页面();
+        };
+        (document.fonts as FontFaceSet).addEventListener?.('loadingdone', 字体重排);
+        document.fonts.ready.then(字体重排).catch(() => {});
+      }
+
       恢复位置();
       /*
         ── 对外接口（阶段 E，2026-10-22）──────────────────────────
@@ -2541,6 +2889,25 @@ import TypePanel from './TypePanel.astro';
 });
                                                 (window as unknown as Record<string, unknown>).__阅读器 = {
         重排: () => {
+          // 本地书正文由脚本注入/替换：若旧窗口里的块已被换掉，旧块引用全部失效，先清状态；
+          // 若仍是同一份内容（普通重排），交给 排页面() 内的“退出窗口→恢复全文→重新测量”处理。
+          const 文 = 正文元素();
+          const 第一块 = 文?.firstElementChild as HTMLElement | null;
+          const 旧内容仍在 =
+            窗口启用 &&
+            块元们.length > 0 &&
+            !!第一块 &&
+            (第一块.hasAttribute('data-翻页窗口垫') ||
+              块元们.some((m) => m.el === 第一块) ||
+              Array.from(文?.children ?? []).some((el) => 块元们.some((m) => m.el === el)));
+          if (!旧内容仍在) {
+            窗口启用 = false;
+            窗口暂停 = false;
+            块元们 = [];
+            标题页表.clear();
+            全局总页数 = 1;
+            窗口锚页 = 0;
+          }
           排页面();
           应用位移();
           更新高亮();

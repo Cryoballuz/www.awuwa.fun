@@ -320,6 +320,8 @@ export function 启动页内搜索(): void {
   }
 
   function 打开(): void {
+    // 通知阅读器：窗口化翻页需要临时恢复全文，才能搜索整本书（而非只搜当前窗口）
+    window.dispatchEvent(new CustomEvent('页内搜索-将开'));
     条.hidden = false;
     输入.focus();
     输入.select();
@@ -338,6 +340,7 @@ export function 启动页内搜索(): void {
     条.hidden = true;
     计数.textContent = '';
     同步圆钮();
+    window.dispatchEvent(new CustomEvent('页内搜索-关'));
   }
 
   function 是开着的(): boolean {

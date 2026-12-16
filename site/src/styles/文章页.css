@@ -1111,4 +1111,21 @@
     text-decoration: none;
   }
 
+  /*
+    ── 翻页动画开关（2026-12-16 用户要求）──────────────────
+    · <html data-page-anim="on|off">，默认（无属性）为 on
+    · 关闭后：翻页直接切换，不做 .正文 的 transform 滑动过渡
+    · 选择器特异性必须压过上面的翻页规则（以及竖排翻页规则）
+    · prefers-reduced-motion 仍一律关闭动画（不受开关影响）
+  */
+  :root[data-page='paged'][data-page-anim='off'][data-scroll='horizontal'][data-writing='horizontal-tb'] .正文,
+  :root[data-page='paged'][data-page-anim='off'][data-writing='vertical-rl'] .正文 {
+    transition: none;
+  }
 
+  @media (prefers-reduced-motion: reduce) {
+    :root[data-page='paged'][data-scroll='horizontal'][data-writing='horizontal-tb'] .正文,
+    :root[data-page='paged'][data-writing='vertical-rl'] .正文 {
+      transition: none;
+    }
+  }
