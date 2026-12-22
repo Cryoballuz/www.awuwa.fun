@@ -307,6 +307,25 @@ body {
   background: var(--图布);
 }
 
+/* 启动恢复（IndexedDB 异步）完成前先遮住舞台和顶/底栏，避免先画出默认投影/视图的经纬网再跳到上次保存的投影。 */
+body.启动中 > :not(.舞台):not(script),
+body.启动中 .舞台 > * {
+  visibility: hidden !important;
+}
+body.启动中 .舞台::after {
+  content: '正在载入…';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--图淡);
+  font-size: 13px;
+  letter-spacing: .08em;
+  background: var(--图布);
+  pointer-events: none;
+}
+
 /* 地球仪：圆盘里保持中性灰，圆盘外的「太空」跟主题走（深色主题下就是深空）。
    --球径 由 画立即() 按 球基准()×倍率 写成 px。 */
 .舞台.球 {
@@ -355,9 +374,9 @@ body {
 
 #底图,
 #画布,
-#地形填充画布,
 #地形画布,
-#地形悬停画布,
+#地形预览画布,
+#地形交互画布,
 #套索画布,
 .GL直显层 {
   position: absolute;
@@ -367,11 +386,12 @@ body {
   height: 100%;
 }
 
-#地形填充画布,
 #地形画布,
-#地形悬停画布 {
+#地形预览画布,
+#地形交互画布 {
   pointer-events: none;
 }
+#地形预览画布 { display: none; }
 
 /* 地形模式把原有地图内容降为灰度，给地形设色让位；地形网格本身不降灰。 */
 .舞台.地形模式 #底图,
@@ -380,16 +400,10 @@ body {
   filter: grayscale(1);
 }
 
-/* 地形模式不使用普通地图的投影/摆位控件，顶栏直接变成地形状态栏。 */
+/* 地形模式不使用普通地图的控件，顶栏直接变成地形状态栏。 */
 .条.地形模式 > .参,
 .条.地形模式 > .隔 {
   display: none;
-}
-
-/* 地形模式仍保留吸附与缩放，其余普通地图参数隐藏。 */
-.条.地形模式 > #吸附参,
-.条.地形模式 > #缩放参 {
-  display: inline-flex;
 }
 
 .地形顶栏 {
@@ -406,20 +420,278 @@ body {
   pointer-events: none;
 }
 
+/* 地形模式：右键拖高点时跟随指针的示意高程弹窗（上：十位取整高程，下：当前色带纯色方块）。 */
 .地形高度 {
   position: absolute;
-  z-index: 12;
-  padding: 4px 8px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 48px;
+  padding: 5px 8px 6px;
   border: 1px solid var(--线);
   border-radius: 6px;
   background: var(--面);
   color: var(--墨);
   font-size: 12px;
-  line-height: 1.4;
+  line-height: 1.3;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 4px 14px rgba(26, 26, 26, .14);
+  box-shadow: 0 4px 14px rgba(26, 26, 26, .16);
 }
+.地形高度[hidden] { display: none !important; }
+.地形高度值 {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.地形高度色 {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(0, 0, 0, .18);
+  border-radius: 2px;
+  background: #8a8a8a;
+}
+
+/* 阶段 1：目标高程预览工具与冲突报告 */
+.地形预览工具 {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 9;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 90px);
+  pointer-events: none;
+}
+.地形预览工具[hidden] { display: none !important; }
+.地形预览工具 > * { pointer-events: auto; }
+.地形预览钮 {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  background: var(--面);
+  color: var(--墨);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .10);
+}
+.地形预览钮:hover { background: var(--悬停); }
+.地形预览钮:disabled { opacity: .55; cursor: default; }
+.地形预览状态 {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--面);
+  color: var(--墨淡);
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+}
+.地形预览状态:empty { display: none; }
+.地形冲突面板 {
+  position: absolute;
+  left: 12px;
+  top: 52px;
+  z-index: 10;
+  width: min(440px, calc(100% - 24px));
+  max-height: 45%;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--线);
+  border-radius: 8px;
+  background: var(--面);
+  color: var(--墨);
+  font-size: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18);
+}
+.地形冲突面板[hidden] { display: none !important; }
+.地形冲突头 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.地形冲突关闭 {
+  border: 0;
+  background: none;
+  color: var(--墨淡);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.地形冲突列表 { display: flex; flex-direction: column; gap: 5px; }
+.地形冲突项 {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--纸);
+  line-height: 1.45;
+  word-break: break-word;
+}
+.地形冲突项.冲突 { border-left: 3px solid #b23a2b; }
+.地形冲突项.提示 {
+  /* 与全局悬停提示 .提示 同名：这里显式恢复为普通列表项，否则会被固定定位到页面顶部 */
+  position: static;
+  z-index: auto;
+  max-width: none;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--纸);
+  color: var(--墨淡);
+  font-size: inherit;
+  line-height: 1.45;
+  white-space: normal;
+  pointer-events: auto;
+  box-shadow: none;
+  border-left: 3px solid var(--线);
+}
+
+/* 阶段 1 计算进度窗（参照 World Machine 的构建列表：计算项 / 状态 / 进度 / 耗时 + 总进度） */
+.地形进度遮罩 {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(20, 18, 15, .36);
+}
+.地形进度遮罩[hidden] { display: none !important; }
+.地形进度窗 {
+  width: min(660px, 100%);
+  max-height: min(88vh, 700px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 14px;
+  border: 1px solid var(--线);
+  border-radius: 10px;
+  background: var(--面);
+  color: var(--墨);
+  font-size: 13px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .28);
+}
+.地形进度题 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+.地形进度本地 {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--纸);
+  color: var(--墨淡);
+  font-size: 11px;
+  font-weight: 400;
+}
+.地形进度总 { display: flex; align-items: center; gap: 10px; }
+.地形进度槽 {
+  flex: 1;
+  height: 18px;
+  overflow: hidden;
+  border: 1px solid var(--线);
+  border-radius: 4px;
+  background: var(--纸);
+}
+.地形进度槽 > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--强调);
+  transition: width .12s linear;
+}
+.地形进度总 > b {
+  flex: 0 0 46px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.地形进度统计 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  color: var(--墨淡);
+  font-size: 12px;
+}
+.地形进度统计 b { color: var(--墨); font-weight: 600; font-variant-numeric: tabular-nums; }
+.地形进度表头,
+.地形进度行 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 66px 60px 68px;
+  align-items: center;
+  gap: 8px;
+}
+.地形进度表头 {
+  padding: 4px 8px;
+  color: var(--墨淡);
+  font-size: 11px;
+  border-bottom: 1px solid var(--线);
+}
+.地形进度表体 {
+  min-height: 96px;
+  overflow: auto;
+  border: 1px solid var(--线);
+  border-radius: 6px;
+  background: var(--纸);
+}
+.地形进度行 {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--线);
+  font-size: 12px;
+}
+.地形进度行:last-child { border-bottom: 0; }
+.地形进度项名 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.地形进度项态 { color: var(--墨淡); }
+.地形进度项态.计算中 { color: var(--强调); font-weight: 600; }
+.地形进度项态.完成 { color: #2e7d4f; }
+.地形进度项态.跳过 { color: var(--墨淡); }
+.地形进度项态.错误 { color: #b23a2b; font-weight: 600; }
+.地形进度项进,
+.地形进度项时 { text-align: right; font-variant-numeric: tabular-nums; }
+.地形进度脚 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+.地形进度日志 {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--墨淡);
+  font-size: 12px;
+}
+.地形进度按钮 {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--线);
+  border-radius: 7px;
+  background: var(--纸);
+  color: var(--墨);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.地形进度按钮:hover { background: var(--悬停); border-color: var(--强调); color: var(--强调); }
+.地形进度按钮:focus-visible { outline: 2px solid var(--强调); outline-offset: 2px; }
+.地形进度按钮.主 {
+  border-color: var(--强调);
+  background: var(--强调);
+  color: var(--面);
+}
+.地形进度按钮.主:hover { background: var(--强调); filter: brightness(1.08); }
+.地形进度按钮[hidden] { display: none !important; }
 
 /* 地球仪的面/线 GL 画布直接叠在底图与主画布之间，省掉两次全画布 drawImage。
    它们只负责像素，不接收指针；层序由 DOM 顺序固定为 底图 < 面 < 线 < 画布。 */
@@ -1719,33 +1991,3 @@ body {
 .层行.组内 { padding-left: 30px; }
 
 .层组 { padding: 6px 12px 3px; font-size: 11px; color: var(--墨淡); border-top: 1px solid var(--线); margin-top: 4px; }
-
-/* 地形是独立类别：只有分层设色的透明度可调，没有眼睛/明度/位置。 */
-.地形组 {
-  padding: 6px 12px 3px;
-  font-size: 11px;
-  color: var(--墨淡);
-  border-top: 1px solid var(--线);
-  margin-top: 4px;
-}
-.地形层行 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px 7px 30px;
-  font-size: 12.5px;
-  color: var(--墨);
-  cursor: pointer;
-  border-left: 2px solid transparent;
-}
-.地形层行:hover { background: var(--悬停); }
-.地形层行.选中 {
-  background: var(--选中底);
-  border-left-color: var(--强调);
-}
-.地形层名 {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}

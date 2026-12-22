@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>地图工具</title>
-<link rel="stylesheet" href="css/页面.css?v=20261205-41" />
+<link rel="stylesheet" href="css/页面.css?v=20261222-53" />
 <script>
   /* 嵌入站点 /tools/map/ 时：显示返回键、隐藏独立版标题，并停用诊断按钮 */
   try {
@@ -25,7 +25,7 @@
   }
 </script>
 </head>
-<body>
+<body class="启动中">
 <header class="条">
   <a class="返回键" id="站点返回" href="/tools/">
     <span class="箭头" aria-hidden="true">←</span>
@@ -48,11 +48,24 @@
 <main class="舞台">
   <canvas id="底图"></canvas>
   <canvas id="画布"></canvas>
-  <canvas id="地形填充画布" aria-hidden="true"></canvas>
   <canvas id="地形画布" aria-hidden="true"></canvas>
-  <canvas id="地形悬停画布" aria-hidden="true"></canvas>
+  <canvas id="地形预览画布" aria-hidden="true"></canvas>
+  <canvas id="地形交互画布" aria-hidden="true"></canvas>
   <canvas id="套索画布" aria-hidden="true"></canvas>
-  <div id="地形高度" class="地形高度" role="status" hidden></div>
+  <div id="地形高度" class="地形高度" role="status" aria-live="polite" hidden>
+    <span id="地形高度值" class="地形高度值"></span>
+    <span id="地形高度色" class="地形高度色" aria-hidden="true"></span>
+  </div>
+  <div id="地形预览工具" class="地形预览工具" hidden>
+    <button id="地形运动钮" class="地形预览钮" type="button">预览板块运动</button>
+    <button id="地形高程钮" class="地形预览钮" type="button">预览实际高程</button>
+    <span id="地形预览状态" class="地形预览状态"></span>
+    <button id="地形冲突钮" class="地形预览钮" type="button" hidden>报告 0</button>
+  </div>
+  <div id="地形冲突面板" class="地形冲突面板" role="dialog" aria-label="冲突报告" hidden>
+    <div class="地形冲突头"><strong>冲突 / 截断报告</strong><button id="地形冲突关" class="地形冲突关闭" type="button" aria-label="关闭">×</button></div>
+    <div id="地形冲突列表" class="地形冲突列表"></div>
+  </div>
   <div class="空态" id="空态">点右下角「+」载入轮廓或底图 · 空白处拖动平移 · 滚轮缩放</div>
   <div id="测距浮窗" class="测距浮窗" role="status" aria-live="polite" hidden>
     <span class="测距名">距离</span><b id="测距值">—</b>
@@ -379,6 +392,28 @@
 
 <div id="提示" class="提示" role="tooltip" hidden></div>
 
+<div id="地形进度遮罩" class="地形进度遮罩" hidden>
+  <div class="地形进度窗" role="dialog" aria-modal="true" aria-labelledby="地形进度题">
+    <div class="地形进度题"><strong id="地形进度题">正在计算……</strong><span class="地形进度本地">本地计算，速度取决于您的电脑</span></div>
+    <div class="地形进度总">
+      <div class="地形进度槽"><i id="地形进度条"></i></div>
+      <b id="地形进度百分比">0%</b>
+    </div>
+    <div class="地形进度统计">
+      <span>已用 <b id="地形进度已用">0.0s</b></span>
+      <span>H3 res 4 格 <b id="地形进度格数">—</b></span>
+      <span>可用 <b id="地形进度运行">—</b> 线程</span>
+    </div>
+    <div class="地形进度表头"><span>计算项</span><span>状态</span><span>进度</span><span>耗时</span></div>
+    <div id="地形进度表体" class="地形进度表体"></div>
+    <div class="地形进度脚">
+      <span id="地形进度日志" class="地形进度日志">准备计算…</span>
+      <button id="地形进度取消" class="地形进度按钮" type="button">取消</button>
+      <button id="地形进度完成" class="地形进度按钮 主" type="button" hidden>查看预览</button>
+    </div>
+  </div>
+</div>
+
 <script src="vendor/d3-array.min.js"></script>
 <script src="vendor/d3-geo.min.js"></script>
 <script src="vendor/d3-geo-projection.min.js"></script>
@@ -388,8 +423,8 @@
   <script src="js/图片.js"></script>
   <script src="js/面.js"></script>
 <script src="js/找面.js"></script>
+<script src="js/地形预览.js"></script>
 <script src="vendor/h3-js.umd.js"></script>
-<script src="js/地形填充.js?v=20261205-41"></script>
-<script src="js/页面.js?v=20261205-41"></script>
+<script src="js/页面.js?v=20261222-53"></script>
 </body>
 </html>

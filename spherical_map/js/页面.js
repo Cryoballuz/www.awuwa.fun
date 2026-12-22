@@ -6,7 +6,7 @@
 */
 (function () {
   'use strict';
-  const 地图脚本版本 = '20261205-41';
+  const 地图脚本版本 = '20261222-53';
   window.__地图脚本版本 = 地图脚本版本;
   const K = window.地图内核;
   const D2R = Math.PI / 180, R2D = 180 / Math.PI;
@@ -17,10 +17,32 @@
   const 套索上 = 套索画布 ? 套索画布.getContext('2d') : null;
   const 地形画布 = document.getElementById('地形画布');
   const 地形上 = 地形画布 ? 地形画布.getContext('2d') : null;
-  const 地形悬停画布 = document.getElementById('地形悬停画布');
-  const 地形悬停上 = 地形悬停画布 ? 地形悬停画布.getContext('2d') : null;
+  const 地形交互画布 = document.getElementById('地形交互画布');
+  const 地形交互上 = 地形交互画布 ? 地形交互画布.getContext('2d') : null;
+  const 地形预览画布 = document.getElementById('地形预览画布');
   const 地形提示 = document.getElementById('地形顶栏');
   const 地形高度 = document.getElementById('地形高度');
+  const 地形高度值 = document.getElementById('地形高度值');
+  const 地形高度色 = document.getElementById('地形高度色');
+  const 阶段1工具 = document.getElementById('地形预览工具');
+  const 阶段1预览钮 = null;   // 目标高程预览只保留调试接口，不再作为主界面按钮
+  const 阶段2运动钮 = document.getElementById('地形运动钮');
+  const 阶段3高程钮 = document.getElementById('地形高程钮');
+  const 阶段1状态 = document.getElementById('地形预览状态');
+  const 阶段1报告钮 = document.getElementById('地形冲突钮');
+  const 阶段1报告面板 = document.getElementById('地形冲突面板');
+  const 阶段1报告列表 = document.getElementById('地形冲突列表');
+  const 阶段1报告关 = document.getElementById('地形冲突关');
+  const 阶段1进度遮罩 = document.getElementById('地形进度遮罩');
+  const 阶段1进度条 = document.getElementById('地形进度条');
+  const 阶段1进度百分比 = document.getElementById('地形进度百分比');
+  const 阶段1进度已用 = document.getElementById('地形进度已用');
+  const 阶段1进度格数 = document.getElementById('地形进度格数');
+  const 阶段1进度运行 = document.getElementById('地形进度运行');
+  const 阶段1进度表体 = document.getElementById('地形进度表体');
+  const 阶段1进度日志 = document.getElementById('地形进度日志');
+  const 阶段1进度取消钮 = document.getElementById('地形进度取消');
+  const 阶段1进度完成钮 = document.getElementById('地形进度完成');
   const 顶栏 = document.querySelector('header.条');
   // 防旧实验/旧缓存留下的反相或差异混合：套索层必须是普通透明覆盖层。
   if (套索画布) {
@@ -153,56 +175,160 @@
   const 地名显示倍率下限 = 0.5;
   function 地名可见() { return 视图.倍率 >= 地名显示倍率下限; }
 
-  /* ── 地形模式：独立于绘图层，只提供 H3 参考网格 ── */
-  const 地形最大层级 = 12;            // 4000× 缩放时仍能给出可用的细网格
-  const 地形边目标像素 = 14;           // 当前级格子的平均边长目标
-  const 地形边角 = [                  // H3 平均六边形边长（km，官方 res 表）
-    1107.712691870623, 418.676005489198, 158.244655978,
-    59.81032524, 22.6063794, 8.544408, 3.229, 1.220,
-    0.461, 0.174, 0.0659, 0.0249, 0.0094,
-  ];
+  /* ── 自动地形模式：固定 H3 res 4 + 可扩展的约束框架 ── */
   let 地形模式 = false;
-  let 地形显示全部边界 = false;
+  let 地形工具 = '无';               // '无' | '线' | '面' | '擦'
+  let 地形草稿 = null;               // { 型: '线'|'面', 点: [[经,纬], ...] }
+  // 线项：{ 点: [[经,纬], ...], 高: [(number|null), ...] }，高只存手动设置点，null=未设/插值
+  // 面项：{ 点: [[经,纬], ...], 高: [...] }，同时作为阶段 2 的大陆核心（克拉通）种子
+  let 地形约束 = { 线: [], 面: [] };
+  let 地形版本 = 0;                  // 约束数据版本，留给后续自动生成与缓存判断
   let 地形悬停格 = null;
-  let 地形格缓存 = { 层: -1, 格们: [] };
-  let 地形全路径缓存 = { 键: '', 路径: null };
-  const 地形地球半径 = 6371.0088;
-  // 上一次确定的分层设色表。代表值取区间中点，用来在缩小级别时求平均。
-  const 地形色带 = [
-    { 低: -Infinity, 高: -6000, 名: '<-6000m', 色: '#1B405C', 代表: -7000 },
-    { 低: -6000, 高: -4000, 名: '-6000~-4000m', 色: '#2A607F', 代表: -5000 },
-    { 低: -4000, 高: -2000, 名: '-4000~-2000m', 色: '#4788AB', 代表: -3000 },
-    { 低: -2000, 高: -200, 名: '-2000~-200m', 色: '#79B4CE', 代表: -1100 },
-    { 低: -200, 高: 0, 名: '-200~0m', 色: '#B7DCE8', 代表: -100 },
-    { 低: 0, 高: 50, 名: '0~50m', 色: '#4F8A5B', 代表: 25 },
-    { 低: 50, 高: 200, 名: '50~200m', 色: '#A8CF8E', 代表: 125 },
-    { 低: 200, 高: 500, 名: '200~500m', 色: '#8DBB72', 代表: 350 },
-    { 低: 500, 高: 1000, 名: '500~1000m', 色: '#D8C97C', 代表: 750 },
-    { 低: 1000, 高: 2000, 名: '1000~2000m', 色: '#D2A653', 代表: 1500 },
-    { 低: 2000, 高: 3500, 名: '2000~3500m', 色: '#B9824E', 代表: 2750 },
-    { 低: 3500, 高: 5000, 名: '3500~5000m', 色: '#8C5A3C', 代表: 4250 },
-    { 低: 5000, 高: Infinity, 名: '>5000m', 色: '#EFE9DB', 代表: 5500 },
+  let 地形指针 = null;               // 指针处的世界经纬，用于画线预览
+  let 地形指针屏 = null;             // 指针屏幕坐标，用于橡皮圈/高度弹窗
+  let 地形擦除 = null;               // { 按下, 改过 }：一次擦除笔画的状态
+  let 地形悬停点 = null;             // { 型:'线'|'面', 形, 点 }：空闲模式下吸附到的约束顶点
+  let 地形点拖拽 = null;             // { 型, 形, 点, 指针, 改过 }：左键拖动约束顶点
+  let 地形高度拖拽 = null;           // { 型, 形, 点, 指针, 起Y, 起高, 原高, 原本显式, 当前高, 显式, 改过 }
+  const 地形历史上限 = 100;
+  let 地形历史栈 = [];              // 地形模式专用撤回栈：只存约束快照
+  let 地形历史位 = -1;
+
+  /* ── 阶段 1/2/3：主线程只做底面提取/预览/界面；重计算在本地 Web Worker（js/地形计算Worker.js） ── */
+  let 阶段1结果 = null;
+  let 阶段1结果序号 = 0;
+  let 阶段2结果序号 = 0;
+  let 阶段1预览开 = false;
+  let 阶段1预览缓存 = { 键: '', 位图: null, 格数: 0 };
+  let 阶段1预览待键 = '';
+  let 阶段1预览计时 = 0;
+  let 阶段1计算中 = false;
+  let 阶段1状态文 = '';
+  let 阶段1工人 = null;
+  let 阶段1当前请求 = null;        // { 请求, resolve, reject }
+  let 阶段1请求号 = 0;
+  let 阶段1查询号 = 0;
+  const 阶段1查询待 = new Map();
+  let 阶段1步骤状态 = [];
+  let 阶段1进度开始 = 0;
+  let 阶段1进度计时 = 0;
+  let 阶段1进度完成 = false;
+  let 阶段1当前步骤定义 = [];
+  let 阶段2结果 = null;
+  
+  let 阶段2预览开 = false;
+  let 阶段2预览缓存 = { 键: '', 位图: null, 格数: 0 };
+  let 阶段2预览待键 = '';
+  let 阶段2预览计时 = 0;
+  let 阶段3结果 = null;
+  let 阶段3结果序号 = 0;
+  let 阶段3预览开 = false;
+  let 阶段3预览缓存 = { 键: '', 位图: null, 格数: 0 };
+  let 阶段3预览待键 = '';
+  let 阶段3预览计时 = 0;
+  const 阶段1步骤定义 = [
+    { 键: '格网', 名: '构建 H3 res4 格网（中心/面积/邻接）', 权重: 0.60 },
+    { 键: '掩膜', 名: '读取已有面并生成海陆/冰盖掩膜', 权重: 0.06 },
+    { 键: '线', 名: '折线截断与高斯核目标场', 权重: 0.10 },
+    { 键: '面', 名: '面内部离散 Laplace 调和场（SOR）', 权重: 0.16 },
+    { 键: '合并', 名: '合并目标场与预览色带', 权重: 0.08 },
   ];
-  const 地形色带RGB = 地形色带.map((带) => {
+  const 阶段2步骤定义 = [
+    { 键: '格网', 名: '构建 H3 res4 格网（中心/面积/邻接）', 权重: 0.33 },
+    { 键: '掩膜', 名: '读取已有面并生成海陆/冰盖掩膜', 权重: 0.033 },
+    { 键: '线', 名: '折线截断与目标参考场', 权重: 0.055 },
+    { 键: '面', 名: '面内部离散 Laplace 调和目标场', 权重: 0.088 },
+    { 键: '合并', 名: '合并目标参考场', 权重: 0.044 },
+    { 键: '欧拉极', 名: '读取 F 面核心与线约束', 权重: 0.03 },
+    { 键: '板块', 名: '划分板块：F 面核心 + 自动种子生长', 权重: 0.16 },
+    { 键: '边界', 名: '沿线匹配板块并拟合运动（软约束）', 权重: 0.15 },
+    { 键: '构造', 名: '生成构造升降场 U₀（按边界类型分宽度）', 权重: 0.09 },
+    { 键: '粗模合并', 名: '整理板块运动预览与摘要', 权重: 0.02 },
+  ];
+  const 阶段3步骤定义 = [
+    { 键: '格网', 名: '构建 H3 res4 格网（中心/面积/邻接）', 权重: 0.26 },
+    { 键: '掩膜', 名: '读取已有面并生成海陆/冰盖掩膜', 权重: 0.02 },
+    { 键: '线', 名: '折线截断与目标参考场', 权重: 0.03 },
+    { 键: '面', 名: '面内部离散 Laplace 调和目标场', 权重: 0.04 },
+    { 键: '合并', 名: '合并目标参考场', 权重: 0.03 },
+    { 键: '欧拉极', 名: '读取 F 面核心与线约束', 权重: 0.02 },
+    { 键: '板块', 名: '划分板块：F 面核心 + 自动种子生长', 权重: 0.09 },
+    { 键: '边界', 名: '沿线匹配板块并拟合运动（软约束）', 权重: 0.07 },
+    { 键: '构造', 名: '生成构造升降场 U₀（按边界类型分宽度）', 权重: 0.05 },
+    { 键: '粗模合并', 名: '整理板块运动摘要', 权重: 0.01 },
+    { 键: '基岩', 名: '组合陆壳/洋壳基准、U₀ 与球面噪声', 权重: 0.08 },
+    { 键: '软约束', 名: '按 F 面稳定陆核与线高度上限调制起伏', 权重: 0.06 },
+    { 键: '水文', 名: '多轮构造抬升 + Priority-Flood/D6 河流下切/扩散', 权重: 0.15 },
+    { 键: '裁决', 名: '海陆硬约束与冰盖厚度剖面', 权重: 0.05 },
+    { 键: '高程合并', 名: '整理实际高程预览与摘要', 权重: 0.04 },
+  ];
+  // 阶段 2 构造升降场预览色带：负值蓝（沉降/海沟），正值黄橙红（抬升/造山）
+  const 阶段2色带 = [
+    { 上: -800, 色: '#274a78' },
+    { 上: -500, 色: '#3a6ca3' },
+    { 上: -250, 色: '#5a8fc4' },
+    { 上: -100, 色: '#8cb4db' },
+    { 上: -20, 色: '#c3d8ec' },
+    { 上: 20, 色: '#e8e1d4' },
+    { 上: 100, 色: '#f5e4b8' },
+    { 上: 250, 色: '#efc47a' },
+    { 上: 500, 色: '#e09a55' },
+    { 上: 1000, 色: '#c56b41' },
+    { 上: 2000, 色: '#9c3e36' },
+    { 上: Infinity, 色: '#742a34' },
+  ];
+  function 阶段2带索引(值) {
+    const v = Number(值);
+    for (let i = 0; i < 阶段2色带.length; i++) if (v < 阶段2色带[i].上) return i;
+    return 阶段2色带.length - 1;
+  }
+  let 地形显示全部网格 = false;       // 默认只画悬停格；K 键切换全部 res4 网格
+  let 地形网格缓存 = { 键: '', 位图: null, 格数: 0 };
+  let 地形网格待键 = '';
+  let 地形网格计时 = 0;
+  const 地形擦半径 = 25;              // 橡皮擦命中顶点的屏幕半径（CSS px），为初版 10px 的 2.5 倍
+  const 地形吸附半径 = 11;            // 空闲模式下折线顶点吸附/拾取半径（CSS px）
+  const 地形高度下限 = -7000, 地形高度上限 = 7000;
+  const 地形高度拖拽步 = 20;          // 右键上下拖动 1 CSS px 改变 20m
+  const 地形线默认色 = '#8a8782';      // 未设任何高程时的线/点中灰
+  const 地形点默认色 = '#8a8a8a';
+  // 高程色带（仅用于显示；数据始终是精确米值）。与旧手动设色色带一致。
+  const 地形高度色带 = [
+    { 高: -6000, 名: '<-6000m', 色: '#1B405C' },
+    { 高: -4000, 名: '-6000~-4000m', 色: '#2A607F' },
+    { 高: -2000, 名: '-4000~-2000m', 色: '#4788AB' },
+    { 高: -200, 名: '-2000~-200m', 色: '#79B4CE' },
+    { 高: 0, 名: '-200~0m', 色: '#B7DCE8' },
+    { 高: 50, 名: '0~50m', 色: '#4F8A5B' },
+    { 高: 200, 名: '50~200m', 色: '#A8CF8E' },
+    { 高: 500, 名: '200~500m', 色: '#8DBB72' },
+    { 高: 1000, 名: '500~1000m', 色: '#D8C97C' },
+    { 高: 2000, 名: '1000~2000m', 色: '#D2A653' },
+    { 高: 3500, 名: '2000~3500m', 色: '#B9824E' },
+    { 高: 5000, 名: '3500~5000m', 色: '#8C5A3C' },
+    { 高: Infinity, 名: '>5000m', 色: '#EFE9DB' },
+  ];
+  const 地形高度色带RGB = 地形高度色带.map((带) => {
     const s = String(带.色).replace('#', '');
-    return [parseInt(s.slice(0, 2), 16) / 255, parseInt(s.slice(2, 4), 16) / 255, parseInt(s.slice(4, 6), 16) / 255];
+    return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
   });
-  const 地形陆地带首 = 5;
-  const 地形海洋浅带 = 4;
-  let 地形高程 = new Map();        // H3 单元 id → 代表高程/m；空 = 未设色；0 = 显式取消
-  let 地形填充不透明度 = 1;
-  let 选中地形层 = false;
-  let 地形悬停值 = null;
-  let 地形画笔 = null;             // 左/右键拖动填色的一笔，松手时统一记历史
-  let 地形填充统计 = null;         // 最近一次填色的细节级别/格数，供调试
-  let 地形版本 = 0;                // 高程数据版本：每次改色/清除都递增
-  let 地形填充缓存 = null;         // 平面/回退路径的 Path2D 缓存
-  let 地形GL状态 = null;           // 当前球面 WebGL 填色状态
-  let 地形GL预建们 = new Map();     // F → 预建的相邻细节级状态
-  let 地形GL上传状态 = null;        // 当前 GL 缓冲里是哪一份状态
-  let 地形GL预建代 = 0;             // 预建取消令牌
-  let 地形GL预建签名 = '';          // 数据/视角/当前级的预建签名
-  let 地形GL预建计时 = 0;
+  function 地形高度带索引(值) {
+    const v = Number(值);
+    for (let i = 0; i < 地形高度色带.length; i++) {
+      if (v < 地形高度色带[i].高) return i;
+    }
+    return 地形高度色带.length - 1;
+  }
+  function 地形高度颜色(值) {
+    return 地形高度色带[地形高度带索引(值)].色;
+  }
+  function 地形高度钳制(值) {
+    return Math.max(地形高度下限, Math.min(地形高度上限, Number(值)));
+  }
+  function 地形高度取十位(值) {
+    const n = Math.round(Number(值) / 10) * 10;
+    return Object.is(n, -0) ? 0 : n;
+  }
   let 投影项 = 投影表[0];
   let 模型 = null;
   let 投影 = null;
@@ -784,16 +910,37 @@
       套索上.setTransform(dpr, 0, 0, dpr, 0, 0);
       套索上.clearRect(0, 0, 宽, 高);
     }
-    for (const [布, 上下文] of [[地形画布, 地形上], [地形悬停画布, 地形悬停上]]) {
-      if (!布 || !上下文) continue;
-      布.style.width = 宽 + 'px';
-      布.style.height = 高 + 'px';
-      布.width = Math.round(宽 * dpr);
-      布.height = Math.round(高 * dpr);
-      上下文.setTransform(dpr, 0, 0, dpr, 0, 0);
-      上下文.clearRect(0, 0, 宽, 高);
+    if (地形画布 && 地形上) {
+      地形画布.style.width = 宽 + 'px';
+      地形画布.style.height = 高 + 'px';
+      地形画布.width = Math.round(宽 * dpr);
+      地形画布.height = Math.round(高 * dpr);
+      地形上.setTransform(dpr, 0, 0, dpr, 0, 0);
+      地形上.clearRect(0, 0, 宽, 高);
     }
-    地形全路径缓存 = { 键: '', 路径: null };
+    if (地形交互画布 && 地形交互上) {
+      地形交互画布.style.width = 宽 + 'px';
+      地形交互画布.style.height = 高 + 'px';
+      地形交互画布.width = Math.round(宽 * dpr);
+      地形交互画布.height = Math.round(高 * dpr);
+      地形交互上.setTransform(dpr, 0, 0, dpr, 0, 0);
+      地形交互上.clearRect(0, 0, 宽, 高);
+    }
+    if (地形预览画布) {
+      地形预览画布.style.width = 宽 + 'px';
+      地形预览画布.style.height = 高 + 'px';
+      地形预览画布.width = Math.round(宽 * dpr);
+      地形预览画布.height = Math.round(高 * dpr);
+    }
+    地形网格缓存 = { 键: '', 位图: null, 格数: 0 };
+    地形网格待键 = '';
+    if (地形网格计时) { clearTimeout(地形网格计时); 地形网格计时 = 0; }
+    if (阶段1预览计时) { clearTimeout(阶段1预览计时); 阶段1预览计时 = 0; 阶段1预览待键 = ''; }
+    阶段1预览缓存 = { 键: '', 位图: null, 格数: 0 };
+    if (阶段2预览计时) { clearTimeout(阶段2预览计时); 阶段2预览计时 = 0; 阶段2预览待键 = ''; }
+    阶段2预览缓存 = { 键: '', 位图: null, 格数: 0 };
+    if (阶段3预览计时) { clearTimeout(阶段3预览计时); 阶段3预览计时 = 0; 阶段3预览待键 = ''; }
+    阶段3预览缓存 = { 键: '', 位图: null, 格数: 0 };
     地形悬停格 = null;
     套索已画 = 0;
     套索画长 = 0;
@@ -803,287 +950,20 @@
     画();
   }
 
-  /* ══ 地形模式：灰度底图 + 当前缩放级别的 H3 参考网格 ════ */
+  /* ══ 自动地形模式（第 0 步）：灰度底图 + 固定 H3 res 4 参考网格 + 约束工具框架 ══ */
+  const 地形固定层 = 4;               // 自动地形统一使用 H3 res 4，不再随缩放切级
+  const 地形网格显示边像素 = 8;        // 网格边长不足 8px 时只画悬停格，不画满屏网格
+  const 地形地球半径 = 6371.0088;
+  const 地形边长 = 22.6063794;        // H3 res 4 平均六边形边长（km）
+  const 地形约束色 = '#b23a2b';
+  const 地形面填色 = 'rgba(178, 58, 43, 0.10)';
+
   function 地形可用() {
-    return !!(window.h3 && 地形画布 && 地形上 && 地形悬停画布 && 地形悬停上);
+    return !!(window.h3 && 地形画布 && 地形上);
   }
 
-  function 地形带索引(值) {
-    for (let i = 0; i < 地形色带.length; i++) {
-      if (值 < 地形色带[i].高) return i;
-    }
-    return 地形色带.length - 1;
-  }
-
-  function 地形值文本(值, 平均 = false) {
-    if (值 == null || !isFinite(值)) return '未设色 · 0m';
-    const 带 = 地形色带[地形带索引(值)];
-    return 带.名 + (平均 ? ' · 平均 ' + Math.round(值) + 'm' : '');
-  }
-
-  function 地形删除后代(格, 层) {
-    for (const id of [...地形高程.keys()]) {
-      let r;
-      try { r = window.h3.getResolution(id); } catch (错) { continue; }
-      if (r <= 层) continue;
-      try { if (window.h3.cellToParent(id, 层) === 格) 地形高程.delete(id); } catch (错) { /* 忽略 */ }
-    }
-  }
-
-  // 某显示级格子的高度：自己的精确值，或其后代的平均值，或最近祖先的继承值。
-  // 0 是显式的「已取消设色」：不参与平均，并阻断祖先颜色向下继承。
-  function 地形单格值(格, 层) {
-    let 和 = 0, 数 = 0, 精确 = false, 清除 = false, 祖先 = null, 祖先层 = -1;
-    let 首值 = null, 一致 = true;
-    for (const [id, 值] of 地形高程) {
-      let r;
-      try { r = window.h3.getResolution(id); } catch (错) { continue; }
-      if (r >= 层) {
-        let p = id;
-        try { if (r > 层) p = window.h3.cellToParent(id, 层); } catch (错) { continue; }
-        if (p === 格) {
-          if (值 === 0) { if (id === 格) 清除 = true; }
-          else {
-            和 += 值; 数++;
-            if (首值 == null) 首值 = 值;
-            else if (值 !== 首值) 一致 = false;
-            if (id === 格) 精确 = true;
-          }
-        }
-      } else if (r > 祖先层) {
-        try {
-          if (window.h3.cellToParent(格, r) === id) { 祖先 = 值; 祖先层 = r; }
-        } catch (错) { /* 忽略 */ }
-      }
-    }
-    if (数) return { 值: 和 / 数, 平均: !精确 && !一致, 精确, 一致, 数 };
-    if (清除) return null;
-    if (祖先 != null && 祖先 !== 0) return { 值: 祖先, 继承: true };
-    return null;
-  }
-
-  // 一格被清零后，如果父格的所有直接子格都已是 0，且子树里没有数值，
-  // 就把父格也收成 0；否则缩小到低倍率时父格颜色会重新露出来。
-  function 地形回收清零(格, 层) {
-    const 塌 = [];
-    let 子 = 格, 子层 = 层;
-    while (子层 > 0) {
-      let 父 = null;
-      try { 父 = window.h3.cellToParent(子, 子层 - 1); } catch (错) { break; }
-      const 父值 = 地形高程.get(父);
-      if (父值 == null || 父值 === 0) { 子 = 父; 子层--; continue; }
-      let 子们 = null;
-      try { 子们 = window.h3.cellToChildren(父, 子层); } catch (错) { break; }
-      if (!子们 || !子们.length) break;
-      let 全零 = true;
-      for (const c of 子们) {
-        if (地形高程.get(c) !== 0) { 全零 = false; break; }
-      }
-      if (!全零) break;
-      let 有数值 = false;
-      for (const [id, 值] of 地形高程) {
-        if (值 === 0) continue;
-        let r;
-        try { r = window.h3.getResolution(id); } catch (错) { continue; }
-        if (r <= 子层 - 1) continue;
-        try {
-          if (window.h3.cellToParent(id, 子层 - 1) === 父) { 有数值 = true; break; }
-        } catch (错) { /* 忽略 */ }
-      }
-      if (有数值) break;
-      地形删除后代(父, 子层 - 1);
-      地形高程.set(父, 0);
-      塌.push([父, 子层 - 1]);
-      子 = 父;
-      子层--;
-    }
-    return 塌;
-  }
-
-  function 地形数据变了() {
-    地形版本++;
-    地形填充缓存 = null;
-    地形GL状态 = null;
-    地形GL预建们.clear();
-    地形GL上传状态 = null;
-    地形GL预建代++;
-    if (地形GL预建计时) { clearTimeout(地形GL预建计时); 地形GL预建计时 = 0; }
-  }
-
-  function 地形GL细和(细层) {
-    const 细和 = new Map();
-    for (const [id, 值] of 地形高程) {
-      if (值 === 0) continue;
-      let r;
-      try { r = window.h3.getResolution(id); } catch (错) { continue; }
-      if (r < 细层) continue;
-      let 父 = id;
-      try { if (r > 细层) 父 = window.h3.cellToParent(id, 细层); } catch (错) { continue; }
-      let g = 细和.get(父);
-      if (!g) { g = { 和: 0, 数: 0 }; 细和.set(父, g); }
-      g.和 += 值; g.数++;
-    }
-    return 细和;
-  }
-
-  // 编辑一个格时只把受影响的 GL 块标脏；不再整片清空。
-  function 地形GL标脏(格, 层) {
-    const st = 地形GL状态;
-    if (!st) return;
-    const C = st.块层;
-    const 脏块 = (b) => {
-      if (st.块.delete(b)) st.需传 = true;
-      if (st.空.delete(b)) st.需传 = true;
-    };
-    if (层 <= C) {
-      let 块们 = null;
-      try { 块们 = 层 === C ? [格] : window.h3.cellToChildren(格, C); } catch (错) { 块们 = null; }
-      if (!块们) { 地形GL状态 = null; return; }
-      for (const b of 块们) 脏块(b);
-      return;
-    }
-    let 父 = null;
-    try { 父 = window.h3.cellToParent(格, C); } catch (错) { 父 = null; }
-    if (!父) { 地形GL状态 = null; return; }
-    脏块(父);
-  }
-
-  function 地形数据变了格(格, 层) {
-    地形版本++;
-    地形填充缓存 = null;
-    地形GL预建们.clear();
-    地形GL预建代++;
-    if (地形GL预建计时) { clearTimeout(地形GL预建计时); 地形GL预建计时 = 0; }
-    const st = 地形GL状态;
-    if (!st) return;
-    st.版本 = 地形版本;
-    st.需新和 = true;
-    地形GL标脏(格, 层);
-  }
-
-  // 把一格改成目标高程。数据按点击级别存储；显示时按当前显示规则细分为更细的子格。
-  function 地形刷格(格, 层, 方向) {
-    if (!格) return false;
-    const 当前 = 地形单格值(格, 层);
-    const 旧带 = 当前 ? 地形带索引(当前.值) : null;
-    // 0m 是浅海与最低陆地之间的未设色档：从这两档往中间走一步就回到 0m。
-    const 回零 = 旧带 != null && (
-      (方向 < 0 && 旧带 === 地形陆地带首) ||
-      (方向 > 0 && 旧带 === 地形海洋浅带)
-    );
-    地形删除后代(格, 层);
-    地形高程.delete(格);
-    if (回零) {
-      地形高程.set(格, 0);
-      const 塌们 = 地形回收清零(格, 层);
-      地形数据变了格(格, 层);
-      for (const [父, 父层] of 塌们) 地形GL标脏(父, 父层);
-      return true;
-    }
-    const 新带 = 旧带 == null
-      ? (方向 > 0 ? 地形陆地带首 : 地形海洋浅带)
-      : Math.max(0, Math.min(地形色带.length - 1, 旧带 + 方向));
-    地形高程.set(格, 地形色带[新带].代表);
-    地形数据变了格(格, 层);
-    return true;
-  }
-
-  function 地形画笔排画() {
-    const 画 = 地形画笔;
-    if (!画 || 画.排) return;
-    画.排 = true;
-    requestAnimationFrame(() => {
-      const 现 = 地形画笔;
-      if (!现) return;
-      现.排 = false;
-      画地形();
-    });
-  }
-
-  function 地形画笔开始(px, py, 方向, e) {
-    if (!地形模式 || !地形可用()) return;
-    if (地形画笔) 地形画笔结束();
-    地形画笔 = {
-      方向, 上点: [px, py], 已涂: new Set(), 指针: e ? e.pointerId : undefined,
-      排: false, 改过: false,
-    };
-    if (e && 画布.setPointerCapture) {
-      try { 画布.setPointerCapture(e.pointerId); } catch (错) { /* 合成事件 */ }
-    }
-    地形画笔移动(px, py);
-    更新地形悬停(px, py);
-    画地形();
-  }
-
-  function 地形画笔移动(px, py) {
-    const 画 = 地形画笔;
-    if (!画) return;
-    const 层 = 地形层级();
-    const [起X, 起Y] = 画.上点;
-    const dx = px - 起X, dy = py - 起Y;
-    const 距 = Math.hypot(dx, dy);
-    // 指针跳得快时按屏幕路径补点，才能连续涂满一整路。
-    const 步数 = Math.max(1, Math.ceil(距 / 3));
-    for (let i = 1; i <= 步数; i++) {
-      const x = 起X + dx * i / 步数, y = 起Y + dy * i / 步数;
-      let 经纬 = null;
-      try { 经纬 = 反投([x, y]); } catch (错) { 经纬 = null; }
-      if (!经纬 || !isFinite(经纬[0]) || !isFinite(经纬[1]) || Math.abs(经纬[1]) > 90) continue;
-      let 格 = null;
-      try { 格 = window.h3.latLngToCell(经纬[1], 经纬[0], 层); } catch (错) { 格 = null; }
-      if (!格) continue;
-      const 键 = 层 + ':' + 格;
-      if (画.已涂.has(键)) continue;
-      画.已涂.add(键);
-      if (地形刷格(格, 层, 画.方向)) 画.改过 = true;
-    }
-    画.上点 = [px, py];
-    if (画.改过) 地形画笔排画();
-  }
-
-  function 地形画笔结束() {
-    const 画 = 地形画笔;
-    if (!画) return;
-    地形画笔 = null;
-    if (画.指针 !== undefined) {
-      try { 画布.releasePointerCapture(画.指针); } catch (错) { /* 已自动释放 */ }
-    }
-    if (!画.改过) return;
-    画地形();
-    记历史();
-  }
-
-  function 地形改高程(px, py, 方向) {
-    if (!地形模式 || !地形可用()) return;
-    const 层 = 地形层级();
-    const 经纬 = 反投([px, py]);
-    if (!经纬 || !isFinite(经纬[0]) || !isFinite(经纬[1]) || Math.abs(经纬[1]) > 90) return;
-    let 格;
-    try { 格 = window.h3.latLngToCell(经纬[1], 经纬[0], 层); } catch (错) { return; }
-    地形刷格(格, 层, 方向);
-    记历史();
-    画地形();
-    更新地形悬停(px, py);
-    保存();
-  }
-
-  function 地形当前格们(层) {
-    let 格们 = 层 > 4 ? 地形视口格(层) : null;
-    if (格们 === null) 格们 = 地形可见格(层);
-    return 格们;
-  }
-
-  function 地形层级() {
-    if (!地形可用()) return 0;
-    // 按设备像素算网格边长，这样 150%/200% 缩放下看到的分辨率一致。
-    const 比例 = Math.max(1e-6, (投影项.球 ? 球基准() : 基准()) * 视图.倍率 * dpr);
-    let 层 = 0;
-    for (let r = 0; r <= 地形最大层级; r++) {
-      const 边像素 = 比例 * 地形边角[r] / 地形地球半径;
-      if (边像素 >= 地形边目标像素) 层 = r;
-    }
-    // 地形编辑需要更大的可点击格：整体再降一级。
-    return Math.max(0, 层 - 1);
+  function 地形经纬有效(经纬) {
+    return !!(经纬 && isFinite(经纬[0]) && isFinite(经纬[1]) && Math.abs(经纬[1]) <= 90);
   }
 
   function 地形经纬可见(经, 纬) {
@@ -1091,50 +971,341 @@
     try { return K.角距(K.经纬(球心方向()), [经, 纬]) <= 90.0001; } catch (错) { return false; }
   }
 
-  function 地形格们(层) {
-    if (地形格缓存.层 === 层) return 地形格缓存.格们;
-    const 格们 = [];
-    if (层 === 0) {
-      格们.push(...window.h3.getRes0Cells());
-    } else {
-      for (const 根 of window.h3.getRes0Cells()) {
-        // cellToChildren 的 res 参数是绝对分辨率
-        格们.push(...window.h3.cellToChildren(根, 层));
-      }
-    }
-    地形格缓存 = { 层, 格们 };
-    return 格们;
+  function 地形屏幕到经纬(px, py) {
+    let 经纬 = null;
+    try { 经纬 = 反投([px, py]); } catch (错) { 经纬 = null; }
+    if (!地形经纬有效(经纬)) return null;
+    if (!地形经纬可见(经纬[0], 经纬[1])) return null;
+    return [K.规范经度(经纬[0]), 经纬[1]];
   }
 
-  // H3 边界的点可能在球背面；按连续可见段切开，不能因一个点不可见就丢掉整格。
-  function 地形边界片(边) {
+  function 地形经纬到屏(经纬) {
+    if (!地形经纬可见(经纬[0], 经纬[1])) return null;
+    try {
+      const p = 经纬到屏幕(经纬);
+      return p && isFinite(p[0]) && isFinite(p[1]) ? p : null;
+    } catch (错) { return null; }
+  }
+
+  // 球面两点间按大圆插值：只用于显示，存储的约束仍然只有用户点下的顶点经纬度。
+  function 地形测地线(a, b) {
+    const va = K.向量(a[0], a[1]), vb = K.向量(b[0], b[1]);
+    const 点 = Math.max(-1, Math.min(1, va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]));
+    const 角 = Math.acos(点);
+    if (角 < 1e-9) return [[a[0], a[1]], [b[0], b[1]]];
+    const 数 = Math.max(1, Math.min(180, Math.ceil(角 * R2D)));
+    const sin = Math.sin(角);
+    const 出 = [];
+    for (let i = 0; i <= 数; i++) {
+      const t = i / 数;
+      const wa = Math.sin((1 - t) * 角) / sin, wb = Math.sin(t * 角) / sin;
+      const ll = K.经纬([
+        va[0] * wa + vb[0] * wb,
+        va[1] * wa + vb[1] * wb,
+        va[2] * wa + vb[2] * wb,
+      ]);
+      出.push([K.规范经度(ll[0]), ll[1]]);
+    }
+    return 出;
+  }
+
+  function 地形加密折线(点们, 闭合 = false) {
+    const 出 = [];
+    if (!点们 || !点们.length) return 出;
+    for (let i = 0; i < 点们.length; i++) {
+      const 下 = i + 1 < 点们.length ? 点们[i + 1] : (闭合 ? 点们[0] : null);
+      if (!出.length) 出.push([点们[i][0], 点们[i][1]]);
+      if (!下) break;
+      const 段 = 地形测地线(点们[i], 下);
+      for (let k = 1; k < 段.length; k++) 出.push(段[k]);
+    }
+    return 出;
+  }
+
+  /* ── 折线曲线与高程插值（只用于线；面仍是多边形直边） ── */
+
+  function 地形向量弦长(a, b) {
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  }
+
+  // 球面非均匀 Catmull-Rom（三次 Hermite）：穿过所有控制点；端点按直线切线收束。
+  // 采样返回经纬度，仅用于显示/弧长插值，不写回数据。
+  function 地形线曲线段(点们, i, 采样数) {
+    const n = Math.max(2, Math.round(采样数) || 2);
+    const A = 点们[i], B = 点们[i + 1];
+    const v1 = K.向量(A[0], A[1]), v2 = K.向量(B[0], B[1]);
+    const v0 = i > 0 ? K.向量(点们[i - 1][0], 点们[i - 1][1]) : null;
+    const v3 = i + 2 < 点们.length ? K.向量(点们[i + 2][0], 点们[i + 2][1]) : null;
+    const d12 = 地形向量弦长(v1, v2);
+    let m1, m2;
+    if (v0) {
+      const d01 = 地形向量弦长(v0, v1);
+      const k = d12 / Math.max(1e-12, d01 + d12);
+      m1 = [(v2[0] - v0[0]) * k, (v2[1] - v0[1]) * k, (v2[2] - v0[2]) * k];
+    } else {
+      m1 = [v2[0] - v1[0], v2[1] - v1[1], v2[2] - v1[2]];
+    }
+    if (v3) {
+      const d23 = 地形向量弦长(v2, v3);
+      const k = d12 / Math.max(1e-12, d12 + d23);
+      m2 = [(v3[0] - v1[0]) * k, (v3[1] - v1[1]) * k, (v3[2] - v1[2]) * k];
+    } else {
+      m2 = [v2[0] - v1[0], v2[1] - v1[1], v2[2] - v1[2]];
+    }
+    const 出 = [];
+    for (let j = 0; j <= n; j++) {
+      const u = j / n, u2 = u * u, u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1;
+      const h10 = u3 - 2 * u2 + u;
+      const h01 = -2 * u3 + 3 * u2;
+      const h11 = u3 - u2;
+      const p = [
+        v1[0] * h00 + m1[0] * h10 + v2[0] * h01 + m2[0] * h11,
+        v1[1] * h00 + m1[1] * h10 + v2[1] * h01 + m2[1] * h11,
+        v1[2] * h00 + m1[2] * h10 + v2[2] * h01 + m2[2] * h11,
+      ];
+      const 长 = Math.hypot(p[0], p[1], p[2]) || 1;
+      const ll = K.经纬([p[0] / 长, p[1] / 长, p[2] / 长]);
+      出.push([K.规范经度(ll[0]), ll[1]]);
+    }
+    return 出;
+  }
+
+  // 控制点沿平滑曲线的累计弧长（度），用于高程的弧长线性插值。
+  function 地形线弧长们(点们) {
+    const s = [0];
+    if (!点们 || 点们.length < 2) return s;
+    for (let i = 0; i < 点们.length - 1; i++) {
+      const 样 = 地形线曲线段(点们, i, 12);
+      let d = 0;
+      for (let k = 1; k < 样.length; k++) d += K.角距(样[k - 1], 样[k]);
+      s.push(s[s.length - 1] + d);
+    }
+    return s;
+  }
+
+  // 每条线的高程求值：
+  // 无手动点 → 全部 0m（显示中灰）；一个手动点 → 全线同高；
+  // 多个手动点 → 相邻手动点之间按弧长线性插值，首尾之外沿用最近手动点高度。
+  // 返回值里的 显式[] 只标记“手动设置”的点（用于点中心着色），插值点不是显式。
+  function 地形线有效高程们(项) {
+    const 点们 = 项 && Array.isArray(项.点) ? 项.点 : [];
+    const 高们 = 项 && Array.isArray(项.高) ? 项.高 : [];
+    const n = 点们.length;
+    const 显式 = new Array(n).fill(false);
+    const 值 = new Array(n).fill(0);
+    const 锚 = [];
+    for (let i = 0; i < n; i++) {
+      const h = 高们[i];
+      if (h !== null && h !== undefined && isFinite(Number(h))) {
+        显式[i] = true;
+        值[i] = 地形高度钳制(Number(h));
+        锚.push(i);
+      }
+    }
+    if (!锚.length) return { 值, 显式, 有锚: false, 锚 };
+    if (锚.length === 1) {
+      值.fill(值[锚[0]]);
+      return { 值, 显式, 有锚: true, 锚 };
+    }
+    const s = 地形线弧长们(点们);
+    const 首 = 锚[0], 末 = 锚[锚.length - 1];
+    for (let i = 0; i <= 首; i++) 值[i] = 值[首];
+    for (let i = 末; i < n; i++) 值[i] = 值[末];
+    for (let j = 0; j < 锚.length - 1; j++) {
+      const a = 锚[j], b = 锚[j + 1];
+      const 跨 = s[b] - s[a];
+      const ha = 值[a], hb = 值[b];
+      for (let i = a + 1; i < b; i++) {
+        const t = 跨 > 1e-9 ? (s[i] - s[a]) / 跨 : (i - a) / (b - a);
+        值[i] = ha + (hb - ha) * t;
+      }
+    }
+    return { 值, 显式, 有锚: true, 锚 };
+  }
+
+  // 闭合曲线（多边形边界）：与线相同的球面非均匀 Catmull-Rom，但首尾循环相接。
+  function 地形环曲线段(点们, i, 采样数) {
+    const n = 点们.length;
+    const j = (i + 1) % n, prev = (i - 1 + n) % n, next = (i + 2) % n;
+    const nf = Math.max(2, Math.round(采样数) || 2);
+    const v1 = K.向量(点们[i][0], 点们[i][1]);
+    const v2 = K.向量(点们[j][0], 点们[j][1]);
+    const v0 = K.向量(点们[prev][0], 点们[prev][1]);
+    const v3 = K.向量(点们[next][0], 点们[next][1]);
+    const d12 = 地形向量弦长(v1, v2);
+    const d01 = 地形向量弦长(v0, v1), d23 = 地形向量弦长(v2, v3);
+    const k1 = d12 / Math.max(1e-12, d01 + d12);
+    const k2 = d12 / Math.max(1e-12, d12 + d23);
+    const m1 = [(v2[0] - v0[0]) * k1, (v2[1] - v0[1]) * k1, (v2[2] - v0[2]) * k1];
+    const m2 = [(v3[0] - v1[0]) * k2, (v3[1] - v1[1]) * k2, (v3[2] - v1[2]) * k2];
+    const 出 = [];
+    for (let s = 0; s <= nf; s++) {
+      const u = s / nf, u2 = u * u, u3 = u2 * u;
+      const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u;
+      const h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+      const p = [
+        v1[0] * h00 + m1[0] * h10 + v2[0] * h01 + m2[0] * h11,
+        v1[1] * h00 + m1[1] * h10 + v2[1] * h01 + m2[1] * h11,
+        v1[2] * h00 + m1[2] * h10 + v2[2] * h01 + m2[2] * h11,
+      ];
+      const 长 = Math.hypot(p[0], p[1], p[2]) || 1;
+      const ll = K.经纬([p[0] / 长, p[1] / 长, p[2] / 长]);
+      出.push([K.规范经度(ll[0]), ll[1]]);
+    }
+    return 出;
+  }
+
+  function 地形环弧长们(点们) {
+    const n = 点们.length;
+    const s = [0];
+    let 总 = 0;
+    for (let i = 0; i < n; i++) {
+      const 样 = 地形环曲线段(点们, i, 12);
+      let d = 0;
+      for (let k = 1; k < 样.length; k++) d += K.角距(样[k - 1], 样[k]);
+      总 += d;
+      if (i < n - 1) s.push(总);
+    }
+    return { s, L: 总 };
+  }
+
+  // 面的高程求值（闭合边界）：
+  // 无手动点 → 0/中灰；一个手动点 → 整圈同高；多个手动点 → 沿闭合边界弧长在相邻手动点之间
+  // 线性插值（含首尾环绕的两段），未手动点保持 显式=false。
+  function 地形面有效高程们(项) {
+    const 点们 = 项 && Array.isArray(项.点) ? 项.点 : [];
+    const 高们 = 项 && Array.isArray(项.高) ? 项.高 : [];
+    const n = 点们.length;
+    const 显式 = new Array(n).fill(false);
+    const 值 = new Array(n).fill(0);
+    const 锚 = [];
+    for (let i = 0; i < n; i++) {
+      const h = 高们[i];
+      if (h !== null && h !== undefined && isFinite(Number(h))) {
+        显式[i] = true;
+        值[i] = 地形高度钳制(Number(h));
+        锚.push(i);
+      }
+    }
+    if (!锚.length) return { 值, 显式, 有锚: false, 锚 };
+    if (锚.length === 1) {
+      值.fill(值[锚[0]]);
+      return { 值, 显式, 有锚: true, 锚 };
+    }
+    const { s, L } = 地形环弧长们(点们);
+    for (let i = 0; i < n; i++) {
+      if (显式[i]) continue;
+      let 前 = -1, 后 = -1;
+      for (let d = 1; d <= n; d++) {
+        const j = (i - d + n) % n;
+        if (显式[j]) { 前 = j; break; }
+      }
+      for (let d = 1; d <= n; d++) {
+        const j = (i + d) % n;
+        if (显式[j]) { 后 = j; break; }
+      }
+      if (前 < 0 || 后 < 0) continue;
+      const 跨前到后 = (s[后] - s[前] + L) % L;
+      const 跨前到点 = (s[i] - s[前] + L) % L;
+      const t = 跨前到后 > 1e-9 ? Math.max(0, Math.min(1, 跨前到点 / 跨前到后)) : 0;
+      值[i] = 值[前] + (值[后] - 值[前]) * t;
+    }
+    return { 值, 显式, 有锚: true, 锚 };
+  }
+
+  // 经纬折线 → 可见屏幕段：球面断在背面，平面断在地图接缝。
+  function 地形屏幕片(经纬们) {
+    if (!经纬们 || !经纬们.length) return [];
+    const 片们 = [];
+    let 当 = [];
+    for (const p of 经纬们) {
+      const s = 地形经纬到屏(p);
+      if (s) 当.push(s);
+      else { if (当.length > 1) 片们.push(当); 当 = []; }
+    }
+    if (当.length > 1) 片们.push(当);
+    const 出 = [];
+    for (const 片 of 片们) for (const 段 of 拆接缝(片)) if (段.length > 1) 出.push(段);
+    return 出;
+  }
+
+  function 地形折线路径(点们, 闭合 = false) {
+    return 地形屏幕片(地形加密折线(点们, 闭合));
+  }
+
+  function 地形画折线段(目标, 片们) {
+    if (!片们 || !片们.length) return;
+    目标.beginPath();
+    for (const 片 of 片们) {
+      目标.moveTo(片[0][0], 片[0][1]);
+      for (let i = 1; i < 片.length; i++) 目标.lineTo(片[i][0], 片[i][1]);
+    }
+    目标.stroke();
+  }
+
+  // 完整可见的多边形才直接填色；跨地平线/接缝时只描边，避免把背面连成一片。
+  function 地形填多边形(目标, 点们) {
+    const 经纬们 = 地形加密折线(点们, true);
+    if (经纬们.length < 4) return;
+    const 屏 = [];
+    for (const p of 经纬们) {
+      const s = 地形经纬到屏(p);
+      if (!s) return;
+      屏.push(s);
+    }
+    if (!投影项.球) {
+      const 半周像素 = Math.PI * 基准() * 视图.倍率;
+      for (let i = 1; i < 屏.length; i++) {
+        if (Math.abs(屏[i][0] - 屏[i - 1][0]) > 半周像素) return;
+      }
+      if (Math.abs(屏[0][0] - 屏[屏.length - 1][0]) > 半周像素) return;
+    }
+    目标.beginPath();
+    目标.moveTo(屏[0][0], 屏[0][1]);
+    for (let i = 1; i < 屏.length; i++) 目标.lineTo(屏[i][0], 屏[i][1]);
+    目标.closePath();
+    目标.fill();
+  }
+
+  /* ── 固定 res 4 参考网格 ─────────────────────────────── */
+
+  function 地形边界段(边) {
     const 原始 = [];
-    let 无缺 = true;
     for (const [纬, 经] of 边) {
-      const p = 地形经纬可见(经, 纬) ? 经纬到屏幕([经, 纬]) : null;
-      if (!p) 无缺 = false;
+      let p = null;
+      if (地形经纬可见(经, 纬)) {
+        try {
+          const q = 经纬到屏幕([经, 纬]);
+          if (q && isFinite(q[0]) && isFinite(q[1])) p = q;
+        } catch (错) { p = null; }
+      }
       原始.push(p);
     }
     const 片们 = [];
     let 当 = [];
+    let 无缺 = true;
     for (const p of 原始) {
       if (p) 当.push(p);
-      else { if (当.length > 1) 片们.push(当); 当 = []; }
+      else {
+        无缺 = false;
+        if (当.length > 1) 片们.push(当);
+        当 = [];
+      }
     }
     if (当.length > 1) 片们.push(当);
     if (无缺 && 片们.length === 1) 片们[0] = 片们[0].concat([片们[0][0]]);
     return 片们;
   }
 
-  // 先按 res 0 父格裁掉视口外的整片区域，避免高缩放下枚举全球 res 4 的 28 万格。
   function 地形根屏框(根) {
     let 边;
     try { 边 = window.h3.cellToBoundary(根); } catch (错) { return null; }
-    const 片们 = 地形边界片(边);
-    if (!片们.length) return null;
+    const 段们 = 地形边界段(边);
+    if (!段们.length) return null;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const 片 of 片们) {
-      for (const p of 片) {
+    for (const 段 of 段们) {
+      for (const p of 段) {
         if (p[0] < x0) x0 = p[0];
         if (p[1] < y0) y0 = p[1];
         if (p[0] > x1) x1 = p[0];
@@ -1144,719 +1315,2229 @@
     return [x0, y0, x1, y1];
   }
 
-  // 高分辨率不能枚举全球后代（res10 已有数十亿格），用屏幕边界反算视口多边形，
-  // 交给 H3 polygonToCells 填充当前视口。
-  function 地形视口多边形(边距 = 32) {
-    const [宽, 高] = 尺寸();
-    const x0 = -边距, y0 = -边距, x1 = 宽 + 边距, y1 = 高 + 边距;
-    const 采 = [];
-    const N = 12;
-    for (let i = 0; i < N; i++) 采.push([x0 + (x1 - x0) * i / N, y0]);
-    for (let i = 0; i < N; i++) 采.push([x1, y0 + (y1 - y0) * i / N]);
-    for (let i = 0; i < N; i++) 采.push([x1 - (x1 - x0) * i / N, y1]);
-    for (let i = 0; i < N; i++) 采.push([x0, y1 - (y1 - y0) * i / N]);
-    const 点们 = [];
-    for (const [x, y] of 采) {
-      let 经纬;
-      try { 经纬 = 反投([x, y]); } catch (错) { return null; }
-      if (!经纬 || !isFinite(经纬[0]) || !isFinite(经纬[1]) || Math.abs(经纬[1]) > 90) return null;
-      点们.push([经纬[0], 经纬[1]]);
-    }
-    if (!点们.length) return null;
-    点们.push(点们[0]);
-    return 点们;
-  }
-
-  function 地形视口格(层, 边距 = 32) {
-    const 多 = 地形视口多边形(边距);
-    if (!多) return null;
-    try { return window.h3.polygonToCells(多, 层, true); } catch (错) { return null; }
-  }
-
-  function 地形可见格(层) {
-    const [宽, 高] = 尺寸();
-    let 中心根 = null;
-    try {
-      const 心 = 反投([宽 / 2, 高 / 2]);
-      if (心 && isFinite(心[0]) && isFinite(心[1]) && Math.abs(心[1]) <= 90) {
-        中心根 = window.h3.latLngToCell(心[1], 心[0], 0);
-      }
-    } catch (错) { /* 视口中心不在球面时只靠边界框 */ }
-    const 出 = [];
-    const 边距 = 48;
+  let 地形根组缓存 = null;
+  function 地形res4根组() {
+    if (地形根组缓存) return 地形根组缓存;
+    const 组们 = [];
     for (const 根 of window.h3.getRes0Cells()) {
-      if (根 !== 中心根) {
-        const 框 = 地形根屏框(根);
-        if (!框 || 框[2] < -边距 || 框[0] > 宽 + 边距 || 框[3] < -边距 || 框[1] > 高 + 边距) continue;
-      }
-      if (层 === 0) 出.push(根);
-      else 出.push(...window.h3.cellToChildren(根, 层));
+      let 格们 = [];
+      try { 格们 = window.h3.cellToChildren(根, 地形固定层); } catch (错) { 格们 = []; }
+      组们.push({ 根, 格们 });
     }
-    return 出;
+    地形根组缓存 = 组们;
+    return 组们;
   }
 
-  function 地形全路径键(层) {
+  function 地形边像素() {
+    const 比例 = (投影项.球 ? 球基准() : 基准()) * 视图.倍率;
+    return 比例 * 地形边长 / 地形地球半径;
+  }
+
+  function 地形应显示网格() {
+    return 地形边像素() >= 地形网格显示边像素;
+  }
+
+  function 地形网格键() {
     const [宽, 高] = 尺寸();
-    return [层, 宽, 高, dpr, 投影项.名, 视图.经度, 视图.纬度, 视图.倍率, 视图.转角 || 0].join('|');
+    return [
+      宽, 高, dpr, 投影项.名,
+      投影项.球 ? 球四元数.join(',') : '',
+      视图.经度, 视图.纬度, 视图.倍率, 视图.转角 || 0,
+    ].join('|');
   }
 
-  function 地形建全路径(层) {
-    const 键 = 地形全路径键(层);
-    if (地形全路径缓存.键 === 键) return 地形全路径缓存.路径;
+  function 地形重建网格() {
+    const 键 = 地形网格键();
+    if (!地形模式 || !地形可用() || !地形显示全部网格 || !地形应显示网格()) {
+      地形网格缓存 = { 键, 位图: null, 格数: 0 };
+      return;
+    }
+    const 起时 = performance.now();
+    const [宽, 高] = 尺寸();
     const 路径 = new Path2D();
-    // 与填色块同一套可见性：只要格子的包围盒与视口相交就画，不能因为格中心
-    // 出了视口就整格不漏；边缘只露出半格的网格线也要画出来。
-    const 格们 = 地形可见块们(层);
-    for (const 格 of 格们) {
-      let 边;
-      try { 边 = window.h3.cellToBoundary(格); } catch (错) { continue; }
-      for (const 段 of 地形边界片(边)) {
-        for (const 片 of 拆接缝(段)) {
-          if (片.length < 2) continue;
-          路径.moveTo(片[0][0], 片[0][1]);
-          for (let i = 1; i < 片.length; i++) 路径.lineTo(片[i][0], 片[i][1]);
+    let 格数 = 0;
+    const 边距 = 32;
+    for (const { 根, 格们 } of 地形res4根组()) {
+      const 框 = 地形根屏框(根);
+      if (!框 || 框[2] < -边距 || 框[0] > 宽 + 边距 || 框[3] < -边距 || 框[1] > 高 + 边距) continue;
+      for (const 格 of 格们) {
+        let 边;
+        try { 边 = window.h3.cellToBoundary(格); } catch (错) { continue; }
+        const 段们 = 地形边界段(边);
+        if (!段们.length) continue;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const 段 of 段们) {
+          for (const p of 段) {
+            if (p[0] < x0) x0 = p[0];
+            if (p[1] < y0) y0 = p[1];
+            if (p[0] > x1) x1 = p[0];
+            if (p[1] > y1) y1 = p[1];
+          }
         }
+        if (x1 < -边距 || x0 > 宽 + 边距 || y1 < -边距 || y0 > 高 + 边距) continue;
+        for (const 段 of 段们) {
+          for (const 片 of 拆接缝(段)) {
+            if (片.length < 2) continue;
+            路径.moveTo(片[0][0], 片[0][1]);
+            for (let i = 1; i < 片.length; i++) 路径.lineTo(片[i][0], 片[i][1]);
+          }
+        }
+        格数++;
       }
     }
-    地形全路径缓存 = { 键, 路径 };
-    return 路径;
+    // 把网格栅格化到离屏位图：拖动/画线时每帧只需 drawImage，不用重描上万条六边形边。
+    const 位图 = document.createElement('canvas');
+    位图.width = 地形画布.width;
+    位图.height = 地形画布.height;
+    const 位上 = 位图.getContext('2d');
+    if (位上) {
+      位上.setTransform(dpr, 0, 0, dpr, 0, 0);
+      位上.strokeStyle = 地形网格色();
+      位上.globalAlpha = 0.34;
+      位上.lineWidth = 0.9;
+      位上.lineJoin = 'round';
+      位上.stroke(路径);
+    }
+    地形网格缓存 = { 键, 位图, 格数, 耗时: +(performance.now() - 起时).toFixed(1) };
   }
 
-  function 地形清悬停() {
-    if (!地形悬停上) return;
-    const [宽, 高] = 尺寸();
-    地形悬停上.clearRect(0, 0, 宽, 高);
+  function 排地形网格重建() {
+    const 键 = 地形网格键();
+    if (地形网格计时 && 地形网格待键 === 键) return;
+    if (地形网格计时) clearTimeout(地形网格计时);
+    地形网格待键 = 键;
+    地形网格计时 = setTimeout(() => {
+      地形网格计时 = 0;
+      地形网格待键 = '';
+      if (!地形模式 || !地形可用() || !地形显示全部网格 || !地形应显示网格()) return;
+      if (地形网格缓存.键 === 地形网格键() && 地形网格缓存.位图) return;
+      地形重建网格();
+      if (地形模式) 画地形();
+    }, 90);
   }
 
-  function 地形画悬停(层) {
-    if (!地形悬停上) return;
+  function 地形画网格层(目标) {
+    if (!地形显示全部网格 || !地形应显示网格()) return;
+    const 键 = 地形网格键();
+    if (地形网格缓存.键 !== 键 || !地形网格缓存.位图) { 排地形网格重建(); return; }
     const [宽, 高] = 尺寸();
-    地形悬停上.clearRect(0, 0, 宽, 高);
-    if (!地形模式 || !地形悬停格) return;
-    try {
-      if (window.h3.getResolution(地形悬停格) !== 层) { 地形悬停格 = null; return; }
-    } catch (错) { 地形悬停格 = null; return; }
+    目标.drawImage(地形网格缓存.位图, 0, 0, 宽, 高);
+  }
+
+  function 地形切换网格() {
+    if (!地形模式) return;
+    地形显示全部网格 = !地形显示全部网格;
+    if (!地形显示全部网格) {
+      if (地形网格计时) { clearTimeout(地形网格计时); 地形网格计时 = 0; 地形网格待键 = ''; }
+      地形报('全部网格：关');
+      排画地形();
+      return;
+    }
+    if (!地形应显示网格()) {
+      地形报('全部网格：开（放大后显示）');
+      排画地形();
+      return;
+    }
+    if (地形网格缓存.键 !== 地形网格键() || !地形网格缓存.位图) 排地形网格重建();
+    地形报('全部网格：开');
+    排画地形();
+  }
+
+  function 地形画悬停格(目标) {
+    if (!地形悬停格) return;
     let 边;
     try { 边 = window.h3.cellToBoundary(地形悬停格); } catch (错) { return; }
-    const 段们 = 地形边界片(边);
+    const 段们 = 地形边界段(边);
     if (!段们.length) return;
-    地形悬停上.save();
-    地形悬停上.setTransform(dpr, 0, 0, dpr, 0, 0);
-    地形悬停上.lineJoin = 'round';
-    地形悬停上.lineCap = 'round';
-    地形悬停上.strokeStyle = 地形网格色();
-    地形悬停上.lineWidth = 3.2;
-    地形悬停上.beginPath();
+    目标.save();
+    目标.strokeStyle = 地形网格色();
+    目标.lineWidth = 2.4;
+    目标.lineJoin = 'round';
+    目标.lineCap = 'round';
+    目标.globalAlpha = 0.9;
+    目标.beginPath();
     for (const 段 of 段们) {
       for (const 片 of 拆接缝(段)) {
         if (片.length < 2) continue;
-        地形悬停上.moveTo(片[0][0], 片[0][1]);
-        for (let i = 1; i < 片.length; i++) 地形悬停上.lineTo(片[i][0], 片[i][1]);
+        目标.moveTo(片[0][0], 片[0][1]);
+        for (let i = 1; i < 片.length; i++) 目标.lineTo(片[i][0], 片[i][1]);
       }
     }
-    地形悬停上.stroke();
-    地形悬停上.restore();
+    目标.stroke();
+    目标.restore();
   }
 
-  function 地形格填路径(路径, 格) {
-    let 边;
-    try { 边 = window.h3.cellToBoundary(格); } catch (错) { return false; }
-    const 屏 = [];
-    for (const [纬, 经] of 边) {
-      if (!地形经纬可见(经, 纬)) return false;
-      const p = 经纬到屏幕([经, 纬]);
-      if (!p) return false;
-      屏.push(p);
-    }
-    if (屏.length < 3) return false;
-    路径.moveTo(屏[0][0], 屏[0][1]);
-    for (let i = 1; i < 屏.length; i++) 路径.lineTo(屏[i][0], 屏[i][1]);
-    路径.closePath();
-    return true;
-  }
+  /* ── 约束几何与草稿 ──────────────────────────────────── */
 
-  function 地形格在屏内(格) {
-    const 框 = 地形根屏框(格);
-    if (!框) return false;
-    const [宽, 高] = 尺寸();
-    const 边 = 32;
-    return 框[2] >= -边 && 框[0] <= 宽 + 边 && 框[3] >= -边 && 框[1] <= 高 + 边;
-  }
-
-  // 细层某格的颜色值：有更细数值就平均；否则取最近的精确/祖先值，0 阻断继承。
-  function 地形填充值(格, 层, 细和) {
-    const g = 细和 && 细和.get(格);
-    if (g && g.数) return g.和 / g.数;
-    const 精 = 地形高程.get(格);
-    if (精 != null) return 精 === 0 ? null : 精;
-    for (let r = 层 - 1; r >= 0; r--) {
-      let p;
-      try { p = window.h3.cellToParent(格, r); } catch (错) { continue; }
-      if (地形高程.has(p)) {
-        const 值 = 地形高程.get(p);
-        return 值 === 0 ? null : 值;
+  function 地形画顶点(目标, 点们, 草稿 = false, 面 = false, 强调 = false) {
+    for (let i = 0; i < 点们.length; i++) {
+      const s = 地形经纬到屏(点们[i]);
+      if (!s) continue;
+      const 首 = 面 && i === 0 && 草稿 && 点们.length >= 3;
+      目标.save();
+      目标.beginPath();
+      目标.arc(s[0], s[1], 草稿 ? (首 ? 5 : 4) : (强调 ? 3.8 : 2.6), 0, Math.PI * 2);
+      目标.fillStyle = 首 ? 地形约束色 : (!面 && 草稿 ? 地形点默认色 : '#fffaf0');
+      目标.fill();
+      目标.lineWidth = (草稿 || 强调) ? 2 : 1.4;
+      目标.strokeStyle = 地形约束色;
+      目标.stroke();
+      if (首) {
+        目标.beginPath();
+        目标.arc(s[0], s[1], 8, 0, Math.PI * 2);
+        目标.lineWidth = 1.2;
+        目标.globalAlpha = 0.7;
+        目标.stroke();
       }
-    }
-    return null;
-  }
-
-  // 枚举某个粗数值格在细层下、且落在视口内的全部子格。
-  function 地形细格枚举(格, 层, 目标, 出) {
-    if (层 >= 目标) { 出.add(格); return; }
-    let 子们 = null;
-    try { 子们 = window.h3.cellToChildren(格, 层 + 1); } catch (错) { return; }
-    for (const 子 of 子们) {
-      if (!地形格在屏内(子)) continue;
-      地形细格枚举(子, 层 + 1, 目标, 出);
+      目标.restore();
     }
   }
 
-  function 地形画填充(层) {
-    if (!地形上 || 地形填充不透明度 <= 0.001 || !地形高程.size) return;
-    // 填色细节：n≤4 用 n+2，n=5~8 用 n+1，n≥9 用 n（纯粹显示当前格）。
-    // 高倍率下不再继续细分，限制重绘量。
-    const 细层 = 层 <= 4 ? 层 + 2 : (层 <= 8 ? 层 + 1 : 层);
-    const 现倍 = 视图.倍率;
-    // 球面投影的滚轮缩放只是围绕画布中心的等比缩放：同一层次、同一视角下
-    // 缓存的 Path2D 可以直接缩放重画，不必重新枚举 H3 子格。
-    if (投影项.球 && 地形填充缓存) {
-      const c = 地形填充缓存;
-      if (c.层 === 层 && c.细层 === 细层 && c.版本 === 地形版本
-        && c.名 === 投影项.名 && c.四元数 === 球四元数.join(',') && c.转角 === 视图.转角
-        && c.宽 === 画布.width && c.高 === 画布.height && c.dpr === dpr
-        && 现倍 >= c.倍率 / 1.05) {
-        const [宽, 高] = 尺寸();
-        const 缩 = 现倍 / c.倍率;
-        const 画起 = performance.now();
-        地形上.save();
-        地形上.setTransform(dpr, 0, 0, dpr, 0, 0);
-        地形上.translate(宽 / 2, 高 / 2);
-        地形上.scale(缩, 缩);
-        地形上.translate(-宽 / 2, -高 / 2);
-        地形上.globalAlpha = 地形填充不透明度;
-        for (const [带, 路径] of c.带路径) {
-          地形上.fillStyle = 地形色带[带].色;
-          地形上.fill(路径);
-        }
-        地形上.restore();
-        地形填充统计 = {
-          显示层: 层, 细层, 候选: c.候选, 已画: c.已画,
-          生成: 0, 绘制: +(performance.now() - 画起).toFixed(1), 缓存: true,
-        };
-        return;
-      }
+  function 地形线屏幕采样数(点们, i) {
+    const a = 地形经纬到屏(点们[i]), b = 地形经纬到屏(点们[i + 1]);
+    if (a && b) {
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (d > 120) return Math.min(64, Math.max(12, Math.ceil(d / 12) * 2));
     }
-    const 起时 = performance.now();
-    const 数值项 = [];
-    const 细和 = new Map();   // 细层格 → { 和, 数 }（更细的数值平均到该格）
-    const 候选 = new Set();
-    for (const [id, 值] of 地形高程) {
-      if (值 === 0) continue;
-      let r;
-      try { r = window.h3.getResolution(id); } catch (错) { continue; }
-      数值项.push([id, r]);
-      if (r < 细层) continue;
-      let 父 = id;
-      try { if (r > 细层) 父 = window.h3.cellToParent(id, 细层); } catch (错) { continue; }
-      let g = 细和.get(父);
-      if (!g) { g = { 和: 0, 数: 0 }; 细和.set(父, g); }
-      g.和 += 值; g.数++;
-      候选.add(父);
-    }
-    // 填色始终铺满当前显示规则对应的细节子格。
-    for (const [id, r] of 数值项) {
-      if (r >= 细层) continue;
-      if (!地形格在屏内(id)) continue;
-      地形细格枚举(id, r, 细层, 候选);
-    }
-    const 带路径 = new Map();
-    let 已画 = 0;
-    for (const 格 of 候选) {
-      const 值 = 地形填充值(格, 细层, 细和);
-      if (值 == null) continue;
-      const 带 = 地形带索引(值);
-      let 路径 = 带路径.get(带);
-      if (!路径) { 路径 = new Path2D(); 带路径.set(带, 路径); }
-      if (地形格填路径(路径, 格)) 已画++;
-    }
-    地形上.save();
-    地形上.setTransform(dpr, 0, 0, dpr, 0, 0);
-    地形上.globalAlpha = 地形填充不透明度;
-    const 画起 = performance.now();
-    for (const [带, 路径] of 带路径) {
-      地形上.fillStyle = 地形色带[带].色;
-      地形上.fill(路径);
-    }
-    地形上.restore();
-    if (投影项.球) {
-      地形填充缓存 = {
-        层, 细层, 候选: 候选.size, 已画, 带路径,
-        倍率: 现倍, 名: 投影项.名, 四元数: 球四元数.join(','), 转角: 视图.转角,
-        宽: 画布.width, 高: 画布.height, dpr, 版本: 地形版本,
-      };
-    }
-    地形填充统计 = {
-      显示层: 层, 细层, 候选: 候选.size, 已画,
-      生成: +(画起 - 起时).toFixed(1),
-      绘制: +(performance.now() - 画起).toFixed(1), 缓存: false,
+    return 12;
+  }
+
+  // 线：每两个控制点之间的曲线分成两半，各属于一端控制点的 1/2 段，
+  // 颜色取该点有效高程的色带；未设任何手动点的线整体中灰。
+  // 点中心：只有手动设置的点显示高程色；默认/插值点保持中灰。
+  function 地形画线约束(目标, 项) {
+    const 点们 = 项 && 项.点;
+    if (!点们 || 点们.length < 2) return;
+    const 有效 = 地形线有效高程们(项);
+    const 擦模式 = 地形工具 === '擦';
+    const 画半 = (经纬们, 色) => {
+      const 片们 = 地形屏幕片(经纬们);
+      if (!片们.length) return;
+      目标.save();
+      目标.strokeStyle = 色;
+      目标.lineWidth = 2.4;
+      目标.lineJoin = 'round';
+      目标.lineCap = 'round';
+      目标.globalAlpha = 0.96;
+      地形画折线段(目标, 片们);
+      目标.restore();
     };
-  }
-
-  function 地形可见块们(层) {
-    // polygonToCells 按格中心是否落在多边形内来收格；在视口边缘只露出一部分的
-    // 粗块，中心可能刚好在多边形外，整块就会被漏掉。低/中细层直接用块包围盒
-    // 相交来收纳；高层则按该层块的屏幕边长把视口多边形向外扩，再交给 H3。
-    if (层 <= 4) {
-      let 候选 = null;
-      try { 候选 = 地形可见格(层) || []; } catch (错) { 候选 = []; }
-      const 出 = [];
-      for (const 格 of 候选) {
-        if (地形格在屏内(格)) 出.push(格);
-      }
-      return 出;
-    }
-    let 边距 = 32;
-    try {
-      const 比例 = Math.max(1e-6, (投影项.球 ? 球基准() : 基准()) * 视图.倍率 * dpr);
-      const i = Math.min(层, 地形边角.length - 1);
-      const 边像素 = 比例 * 地形边角[i] / 地形地球半径;
-      边距 = Math.max(96, Math.ceil(边像素 * 1.5));
-    } catch (错) { /* 用默认边距 */ }
-    let 格们 = null;
-    try { 格们 = 地形视口格(层, 边距); } catch (错) { 格们 = null; }
-    if (!格们 || !格们.length) {
-      try { 格们 = 地形可见格(层); } catch (错) { 格们 = null; }
-    }
-    return 格们 || [];
-  }
-
-  // 一个粗块（F-2 级）在该细节级下的单位球几何。块缓存跨视角复用。
-  function 地形GL块几何(块, 块层, 细层, 细和) {
-    let 格们 = null;
-    if (块层 >= 细层) 格们 = [块];
-    else {
-      try { 格们 = window.h3.cellToChildren(块, 细层); } catch (错) { return null; }
-    }
-    if (!格们 || !格们.length) return null;
-    const 单元 = [];
-    let 全同 = true, 同带 = -1;
-    for (const 格 of 格们) {
-      const 值 = 地形填充值(格, 细层, 细和);
-      if (值 == null) { 全同 = false; continue; }
-      const 带 = 地形带索引(值);
-      if (同带 < 0) 同带 = 带;
-      else if (同带 !== 带) 全同 = false;
-      单元.push({ 格, 带 });
-    }
-    // 整块同色的内部区域：把它的 F 子格并成一个 F 边界的多边形，减少顶点；
-    // 边界仍严格由 F 子格顶点组成，不退回父格外形。
-    if (全同 && 同带 >= 0 && 单元.length === 格们.length) {
-      try {
-        const 多 = window.h3.cellsToMultiPolygon(格们, false);
-        if (多 && 多.length === 1 && 多[0].length === 1) {
-          let 环 = 多[0][0];
-          if (环 && 环.length > 1
-            && Math.abs(环[0][0] - 环[环.length - 1][0]) < 1e-12
-            && Math.abs(环[0][1] - 环[环.length - 1][1]) < 1e-12) 环 = 环.slice(0, -1);
-          if (环 && 环.length >= 3) {
-            const 心经纬 = window.h3.cellToLatLng(块);
-            const 心 = K.向量(心经纬[1], 心经纬[0]);
-            const 点们 = 环.map(([纬, 经]) => K.向量(经, 纬));
-            const 色 = 地形色带RGB[同带];
-            const 顶 = [];
-            for (let i = 0; i < 点们.length; i++) {
-              const a = 点们[i], b = 点们[(i + 1) % 点们.length];
-              for (const [x, y, z] of [心, a, b]) 顶.push(x, y, z, 色[0], 色[1], 色[2]);
-            }
-            return new Float32Array(顶);
-          }
-        }
-      } catch (错) { /* 回退逐格 */ }
-    }
-    const 顶 = [];
-    for (const { 格, 带 } of 单元) {
-      const 色 = 地形色带RGB[带];
-      let 边 = null, 心经纬 = null;
-      try {
-        边 = window.h3.cellToBoundary(格);
-        心经纬 = window.h3.cellToLatLng(格);
-      } catch (错) { continue; }
-      if (!边 || 边.length < 3 || !心经纬) continue;
-      const 心 = K.向量(心经纬[1], 心经纬[0]);
-      const 点们 = [];
-      for (const [纬, 经] of 边) 点们.push(K.向量(经, 纬));
-      for (let i = 0; i < 点们.length; i++) {
-        const a = 点们[i], b = 点们[(i + 1) % 点们.length];
-        for (const [x, y, z] of [心, a, b]) {
-          顶.push(x, y, z, 色[0], 色[1], 色[2]);
-        }
-      }
-    }
-    return 顶.length ? new Float32Array(顶) : new Float32Array(0);
-  }
-
-  function 地形GL新状态(细层, 块层, 投影名) {
-    return {
-      版本: 地形版本, 细层, 块层, 投影: 投影名,
-      细和: 地形GL细和(细层), 块: new Map(), 空: new Set(),
-      顶点: null, 需传: true, 需新和: false, 完整: false,
-    };
-  }
-
-  function 地形GL预建签名值(当前F) {
-    const [宽, 高] = 尺寸();
-    return [地形版本, 投影项.名, 球四元数.join(','), 视图.转角 || 0, 视图.倍率, 宽, 高, dpr, 当前F].join('|');
-  }
-
-  function 排地形GL预建(当前F, 可见绘块) {
-    if (!地形模式 || !投影项.球 || !window.地形填充GL || !window.地形填充GL.可用) return;
-    if (!可见绘块 || !可见绘块.length) return;
-    if (地形GL预建计时) clearTimeout(地形GL预建计时);
-    const 签名 = 地形GL预建签名值(当前F);
-    地形GL预建计时 = setTimeout(() => {
-      地形GL预建计时 = 0;
-      开地形GL预建(当前F, 签名, 可见绘块);
-    }, 350);
-  }
-
-  // 空闲时把当前可见填色块在相邻细节级下的对应块也生成好；跨级时直接换状态。
-  function 开地形GL预建(当前F, 签名, 可见绘块) {
-    if (签名 !== 地形GL预建签名值(当前F)) return;
-    if (!地形模式 || !投影项.球 || !window.地形填充GL || !window.地形填充GL.可用) return;
-    const 代 = ++地形GL预建代;
-    const 目标们 = [];
-    const 现C = Math.max(0, 当前F - 2);
-    for (const F of [当前F + 1, 当前F - 1]) {
-      if (F < 0 || F > 15 || F === 当前F) continue;
-      const 块层 = Math.max(0, F - 2);
-      let 旧 = 地形GL预建们.get(F);
-      if (旧 && 旧.完整) continue;
-      if (!旧) {
-        旧 = 地形GL新状态(F, 块层, 投影项.名);
-        地形GL预建们.set(F, 旧);
-      }
-      旧.待建 = null;
-      旧.待建索引 = 0;
-      if (!旧.待建) {
-        const 集 = new Set();
-        for (const 块 of 可见绘块) {
-          try {
-            if (块层 > 现C) {
-              for (const 子 of window.h3.cellToChildren(块, 块层)) 集.add(子);
-            } else if (块层 < 现C) {
-              集.add(window.h3.cellToParent(块, 块层));
-            } else {
-              集.add(块);
-            }
-          } catch (错) { /* 忽略 */ }
-        }
-        旧.待建 = [...集];
-        旧.待建索引 = 0;
-      }
-      目标们.push(旧);
-    }
-    while (地形GL预建们.size > 4) {
-      const k = 地形GL预建们.keys().next().value;
-      地形GL预建们.delete(k);
-    }
-    if (!目标们.length) return;
-    let 目标i = 0;
-    const 排 = (fn) => setTimeout(fn, 8);
-    const 片 = () => {
-      if (代 !== 地形GL预建代) return;
-      if (签名 !== 地形GL预建签名值(当前F)) return;
-      const 截止 = performance.now() + 8;
-      while (目标i < 目标们.length) {
-        const st = 目标们[目标i];
-        while (st.待建索引 < st.待建.length && performance.now() < 截止) {
-          const 块 = st.待建[st.待建索引++];
-          if (st.块.has(块) || st.空.has(块)) continue;
-          const 几何 = 地形GL块几何(块, st.块层, st.细层, st.细和);
-          if (!几何 || !几何.length) st.空.add(块);
-          else { st.块.set(块, 几何); st.需传 = true; }
-        }
-        if (st.待建索引 < st.待建.length) { 排(片); return; }
-        if (st.需传) {
-          let 总 = 0;
-          for (const a of st.块.values()) 总 += a.length;
-          const 全 = new Float32Array(总);
-          let 位 = 0;
-          for (const a of st.块.values()) { 全.set(a, 位); 位 += a.length; }
-          st.顶点 = 全;
-          st.需传 = false;
-        }
-        st.待建 = null;
-        st.完整 = true;
-        目标i++;
-      }
-    };
-    排(片);
-  }
-
-  function 地形画GL填充(层) {
-    const GL = window.地形填充GL;
-    if (!GL || !GL.可用 || !投影项.球) return false;
-    const 细层 = 层 <= 4 ? 层 + 2 : (层 <= 8 ? 层 + 1 : 层);
-    const 块层 = Math.max(0, 细层 - 2);
-    const 起时 = performance.now();
-    const 投影名 = 投影项.名;
-    const 旧状态 = 地形GL状态;
-    let st = 地形GL状态;
-    if (st && (st.版本 !== 地形版本 || st.投影 !== 投影名 || st.细层 !== 细层 || st.块层 !== 块层)) {
-      if (st.版本 === 地形版本 && st.投影 === 投影名) {
-        地形GL预建们.set(st.细层, st);
-        while (地形GL预建们.size > 4) {
-          const k = 地形GL预建们.keys().next().value;
-          地形GL预建们.delete(k);
-        }
-      } else if (st.投影 !== 投影名) {
-        地形GL预建们.clear();
-      }
-      st = null;
-    }
-    if (!st) {
-      const 预 = 地形GL预建们.get(细层);
-      if (预 && 预.版本 === 地形版本 && 预.投影 === 投影名 && 预.细层 === 细层 && 预.块层 === 块层) {
-        地形GL预建们.delete(细层);
-        st = 预;
+    for (let i = 0; i < 点们.length - 1; i++) {
+      const 采样数 = 地形线屏幕采样数(点们, i);
+      const 样 = 地形线曲线段(点们, i, 采样数);
+      const 半 = 采样数 / 2;
+      if (!有效.有锚) {
+        画半(样, 地形线默认色);
       } else {
-        st = 地形GL新状态(细层, 块层, 投影名);
+        画半(样.slice(0, 半 + 1), 地形高度颜色(有效.值[i]));
+        画半(样.slice(半), 地形高度颜色(有效.值[i + 1]));
       }
-      地形GL状态 = st;
-    } else if (st.需新和) {
-      st.细和 = 地形GL细和(st.细层);
-      st.需新和 = false;
     }
-    if (st !== 旧状态) 地形GL预建代++;
-    const 块们 = 地形可见块们(块层);
-    let 新块 = 0;
-    let 生成 = 0;
-    for (const 块 of 块们) {
-      if (st.块.has(块) || st.空.has(块)) continue;
-      const t = performance.now();
-      const 几何 = 地形GL块几何(块, 块层, 细层, st.细和);
-      生成 += performance.now() - t;
-      if (!几何 || !几何.length) { st.空.add(块); continue; }
-      st.块.set(块, 几何);
-      st.需传 = true;
-      新块++;
+    for (let i = 0; i < 点们.length; i++) {
+      const s = 地形经纬到屏(点们[i]);
+      if (!s) continue;
+      const 显式 = 有效.显式[i];
+      const 色 = 显式 ? 地形高度颜色(有效.值[i]) : 地形点默认色;
+      const 半径 = 擦模式 ? 3.8 : (显式 ? 3.0 : 2.6);
+      目标.save();
+      目标.beginPath();
+      目标.arc(s[0], s[1], 半径, 0, Math.PI * 2);
+      目标.fillStyle = 色;
+      目标.fill();
+      目标.lineWidth = (擦模式 || 显式) ? 1.8 : 1.3;
+      目标.strokeStyle = '#4f4b45';
+      目标.stroke();
+      目标.restore();
     }
-    let 上传 = 0;
-    const 需重传 = st.需传;
-    if (st.需传) {
+  }
+
+  function 地形面段采样数(点们, i) {
+    const 下 = (i + 1) % 点们.length;
+    const a = 地形经纬到屏(点们[i]), b = 地形经纬到屏(点们[下]);
+    if (a && b) {
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (d > 120) return Math.min(64, Math.max(12, Math.ceil(d / 12) * 2));
+    }
+    return 12;
+  }
+
+  // 完整可见且不跨接缝的平滑闭合屏幕环（用于面内部填色/裁剪）；否则 null。
+  function 地形面屏幕环(点们) {
+    const n = 点们.length;
+    const 球 = 投影项.球;
+    const 半周 = 球 ? 0 : Math.PI * 基准() * 视图.倍率;
+    const 环 = [];
+    let 上 = null;
+    for (let i = 0; i < n; i++) {
+      const N = 地形面段采样数(点们, i);
+      const 样 = 地形环曲线段(点们, i, N);
+      for (let k = (i === 0 ? 0 : 1); k <= N; k++) {
+        if (i === n - 1 && k === N) continue;
+        const s = 地形经纬到屏(样[k]);
+        if (!s) return null;
+        if (上 && !球 && Math.abs(s[0] - 上[0]) > 半周) return null;
+        环.push(s);
+        上 = s;
+      }
+    }
+    return 环.length >= 3 ? 环 : null;
+  }
+
+  // 面内部高程插值：以闭合边界的有效高度为 Dirichlet 条件，在屏幕采样网格上解离散 Laplace 方程
+  // （SOR 迭代）。调和插值平滑、无过冲且适应凹多边形；离屏后按网格色带绘制并裁剪到平滑曲线内。
+  function 地形填面高度(目标, 项, 有效) {
+    const 点们 = 项 && 项.点;
+    if (!点们 || 点们.length < 3) return false;
+    const n = 点们.length;
+    const 球 = 投影项.球;
+    const 半周 = 球 ? 0 : Math.PI * 基准() * 视图.倍率;
+    const 环屏 = [], 环高 = [];
+    let 上 = null;
+    for (let i = 0; i < n; i++) {
+      const 下 = (i + 1) % n;
+      const N = 地形面段采样数(点们, i);
+      const 样 = 地形环曲线段(点们, i, N);
+      const cum = [0];
       let 总 = 0;
-      for (const a of st.块.values()) 总 += a.length;
-      const 全 = new Float32Array(总);
-      let 位 = 0;
-      for (const a of st.块.values()) { 全.set(a, 位); 位 += a.length; }
-      st.顶点 = 全;
-      st.需传 = false;
-    }
-    if (需重传 || 地形GL上传状态 !== st) {
-      const t = performance.now();
-      GL.设顶点(st.顶点 || new Float32Array(0));
-      地形GL上传状态 = st;
-      上传 = performance.now() - t;
-    }
-    const [宽, 高] = 尺寸();
-    const 参 = {
-      矩阵: 球矩阵列序(), 缩放: 球基准() * 视图.倍率,
-      中心x: 宽 / 2, 中心y: 高 / 2, 宽, 高,
-      dpr: (typeof glDpr !== 'undefined' ? glDpr : dpr),
-      滚转: 视图.转角 || 0,
-    };
-    GL.设透明(地形填充不透明度);
-    GL.设可见(true);
-    const 画起 = performance.now();
-    GL.画(参);
-    地形填充统计 = {
-      显示层: 层, 细层, 块层,
-      块数: st.块.size, 空块: st.空.size, 新块,
-      预建: 地形GL预建们.size,
-      顶点: st.顶点 ? st.顶点.length / 6 : 0,
-      生成: +(performance.now() - 起时 - 上传).toFixed(1),
-      上传: +上传.toFixed(1),
-      绘制: +(performance.now() - 画起).toFixed(1),
-      缓存: 新块 === 0 && 上传 === 0,
-    };
-    const 可见绘块 = [];
-    for (const 块 of 块们) if (st.块.has(块)) 可见绘块.push(块);
-    try {
-      const 中x = 宽 / 2, 中y = 高 / 2;
-      const 距 = new Map();
-      for (const 块 of 可见绘块) {
-        let d = Infinity;
-        try {
-          const [纬, 经] = window.h3.cellToLatLng(块);
-          const p = 经纬到屏幕([经, 纬]);
-          if (p) d = Math.hypot(p[0] - 中x, p[1] - 中y);
-        } catch (错) { /* 保留 Infinity */ }
-        距.set(块, d);
+      for (let k = 1; k <= N; k++) { 总 += K.角距(样[k - 1], 样[k]); cum.push(总); }
+      const h0 = 有效.值[i], h1 = 有效.值[下];
+      for (let k = (i === 0 ? 0 : 1); k <= N; k++) {
+        if (i === n - 1 && k === N) continue;
+        const s = 地形经纬到屏(样[k]);
+        if (!s) return false;
+        if (上 && !球 && Math.abs(s[0] - 上[0]) > 半周) return false;
+        const f = 总 > 1e-9 ? cum[k] / 总 : k / N;
+        环屏.push(s);
+        环高.push(h0 + (h1 - h0) * f);
+        上 = s;
       }
-      可见绘块.sort((a, b) => (距.get(a) || Infinity) - (距.get(b) || Infinity));
-    } catch (错) { /* 不排序也能预建 */ }
-    排地形GL预建(细层, 可见绘块);
+    }
+    if (环屏.length < 3) return false;
+    let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+    for (const p of 环屏) {
+      if (p[0] < minx) minx = p[0];
+      if (p[0] > maxx) maxx = p[0];
+      if (p[1] < miny) miny = p[1];
+      if (p[1] > maxy) maxy = p[1];
+    }
+    const 宽盒 = maxx - minx, 高盒 = maxy - miny;
+    if (!(宽盒 > 1 && 高盒 > 1)) return false;
+    const 步 = Math.max(4, Math.max(宽盒, 高盒) / 96);
+    const nx = Math.max(1, Math.ceil(宽盒 / 步)), ny = Math.max(1, Math.ceil(高盒 / 步));
+    const 总格 = nx * ny;
+    const 内 = new Uint8Array(总格);
+    let 内数 = 0;
+    for (let j = 0; j < ny; j++) {
+      const cy = miny + (j + 0.5) * 步;
+      for (let i = 0; i < nx; i++) {
+        const cx = minx + (i + 0.5) * 步;
+        if (在多边形内(cx, cy, 环屏)) { 内[j * nx + i] = 1; 内数++; }
+      }
+    }
+    if (!内数) return false;
+    const 边 = new Uint8Array(总格);
+    const 高格 = new Float32Array(总格);
+    let 边和 = 0, 边数 = 0;
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const idx = j * nx + i;
+        if (!内[idx]) continue;
+        let 是边 = i === 0 || j === 0 || i === nx - 1 || j === ny - 1;
+        if (!是边) 是边 = !内[idx - 1] || !内[idx + 1] || !内[idx - nx] || !内[idx + nx];
+        if (!是边) continue;
+        const cx = minx + (i + 0.5) * 步, cy = miny + (j + 0.5) * 步;
+        let 最 = Infinity, 归 = 0;
+        for (let k = 0; k < 环屏.length; k++) {
+          const dx = 环屏[k][0] - cx, dy = 环屏[k][1] - cy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < 最) { 最 = d2; 归 = 环高[k]; }
+        }
+        高格[idx] = 归;
+        边[idx] = 1;
+        边和 += 归;
+        边数++;
+      }
+    }
+    const 平均边 = 边数 ? 边和 / 边数 : 0;
+    const 未知 = [];
+    for (let idx = 0; idx < 总格; idx++) {
+      if (内[idx] && !边[idx]) { 高格[idx] = 平均边; 未知.push(idx); }
+    }
+    const ω = 1.8;
+    for (let it = 0; it < 140 && 未知.length; it++) {
+      let 最大差 = 0;
+      for (let k = 0; k < 未知.length; k++) {
+        const idx = 未知[k];
+        const 旧 = 高格[idx];
+        const 均 = (高格[idx - 1] + 高格[idx + 1] + 高格[idx - nx] + 高格[idx + nx]) * 0.25;
+        const 新 = 旧 + ω * (均 - 旧);
+        const 差 = Math.abs(新 - 旧);
+        if (差 > 最大差) 最大差 = 差;
+        高格[idx] = 新;
+      }
+      if (最大差 < 0.5) break;
+    }
+    const 图 = document.createElement('canvas');
+    图.width = nx;
+    图.height = ny;
+    const 图上 = 图.getContext('2d');
+    if (!图上) return false;
+    const img = 图上.createImageData(nx, ny);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const idx = j * nx + i;
+        let 涂 = false, 值 = 0;
+        if (内[idx]) { 涂 = true; 值 = 高格[idx]; }
+        else {
+          let 和 = 0, 数 = 0;
+          for (let dj = -1; dj <= 1; dj++) {
+            for (let di = -1; di <= 1; di++) {
+              if (!di && !dj) continue;
+              const ni = i + di, nj = j + dj;
+              if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
+              const nidx = nj * nx + ni;
+              if (内[nidx]) { 和 += 高格[nidx]; 数++; }
+            }
+          }
+          if (数) { 涂 = true; 值 = 和 / 数; }
+        }
+        if (!涂) continue;
+        const c = 地形高度色带RGB[地形高度带索引(值)];
+        const o = idx * 4;
+        img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+      }
+    }
+    图上.putImageData(img, 0, 0);
+    目标.save();
+    目标.beginPath();
+    目标.moveTo(环屏[0][0], 环屏[0][1]);
+    for (let k = 1; k < 环屏.length; k++) 目标.lineTo(环屏[k][0], 环屏[k][1]);
+    目标.closePath();
+    目标.clip();
+    目标.imageSmoothingEnabled = true;
+    目标.drawImage(图, 0, 0, nx, ny, minx, miny, nx * 步, ny * 步);
+    目标.restore();
     return true;
+  }
+
+  function 地形画面约束(目标, 项) {
+    const 点们 = 项 && 项.点;
+    if (!点们 || 点们.length < 3) return;
+    const 有效 = 地形面有效高程们(项);
+    const 擦模式 = 地形工具 === '擦';
+    if (有效.有锚) {
+      地形填面高度(目标, 项, 有效);
+    } else {
+      const 环 = 地形面屏幕环(点们);
+      if (环) {
+        目标.save();
+        目标.beginPath();
+        目标.moveTo(环[0][0], 环[0][1]);
+        for (let k = 1; k < 环.length; k++) 目标.lineTo(环[k][0], 环[k][1]);
+        目标.closePath();
+        目标.fillStyle = 'rgba(138, 135, 130, 0.12)';
+        目标.fill();
+        目标.restore();
+      }
+    }
+    const 画半 = (经纬们, 色) => {
+      const 片们 = 地形屏幕片(经纬们);
+      if (!片们.length) return;
+      目标.save();
+      目标.strokeStyle = 色;
+      目标.lineWidth = 2.4;
+      目标.lineJoin = 'round';
+      目标.lineCap = 'round';
+      目标.globalAlpha = 0.96;
+      地形画折线段(目标, 片们);
+      目标.restore();
+    };
+    const n = 点们.length;
+    for (let i = 0; i < n; i++) {
+      const 下 = (i + 1) % n;
+      const N = 地形面段采样数(点们, i);
+      const 样 = 地形环曲线段(点们, i, N);
+      const 半 = N / 2;
+      if (!有效.有锚) {
+        画半(样, 地形线默认色);
+      } else {
+        画半(样.slice(0, 半 + 1), 地形高度颜色(有效.值[i]));
+        画半(样.slice(半), 地形高度颜色(有效.值[下]));
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const s = 地形经纬到屏(点们[i]);
+      if (!s) continue;
+      const 显式 = 有效.显式[i];
+      const 色 = 显式 ? 地形高度颜色(有效.值[i]) : 地形点默认色;
+      const 半径 = 擦模式 ? 3.8 : (显式 ? 3.0 : 2.6);
+      目标.save();
+      目标.beginPath();
+      目标.arc(s[0], s[1], 半径, 0, Math.PI * 2);
+      目标.fillStyle = 色;
+      目标.fill();
+      目标.lineWidth = (擦模式 || 显式) ? 1.8 : 1.3;
+      目标.strokeStyle = '#4f4b45';
+      目标.stroke();
+      目标.restore();
+    }
+  }
+
+  function 地形画悬停点(目标) {
+    if (!地形模式 || 地形工具 !== '无' || !地形悬停点) return;
+    const 列 = 地形约束[地形悬停点.型];
+    const 项 = 列 && 列[地形悬停点.形];
+    const p = 项 && 项.点 && 项.点[地形悬停点.点];
+    if (!p) return;
+    const s = 地形经纬到屏(p);
+    if (!s) return;
+    const 高亮 = !!(地形点拖拽 || 地形高度拖拽);
+    目标.save();
+    目标.beginPath();
+    目标.arc(s[0], s[1], 8, 0, Math.PI * 2);
+    目标.lineWidth = 3.6;
+    目标.strokeStyle = 'rgba(255, 250, 240, 0.95)';
+    目标.stroke();
+    目标.beginPath();
+    目标.arc(s[0], s[1], 8, 0, Math.PI * 2);
+    目标.lineWidth = 1.6;
+    目标.strokeStyle = 高亮 ? '#3a342a' : 地形网格色();
+    目标.stroke();
+    目标.restore();
+  }
+
+  function 地形画已存约束(目标) {
+    // 先画所有面（含不透明高度填充），再画线，保证线约束在面之上可见。
+    for (const 项 of 地形约束.面) 地形画面约束(目标, 项);
+    for (const 项 of 地形约束.线) 地形画线约束(目标, 项);
+  }
+
+  function 地形画草稿(目标) {
+    const 草稿 = 地形草稿;
+    if (!草稿 || !草稿.点.length) return;
+    const 是面 = 草稿.型 === '面';
+    const 预览 = 草稿.点.map((p) => [p[0], p[1]]);
+    if (地形指针 && 地形工具 === 草稿.型) {
+      const 末 = 预览[预览.length - 1];
+      const 屏末 = 地形经纬到屏(末), 屏指 = 地形经纬到屏(地形指针);
+      const 距 = (屏末 && 屏指) ? Math.hypot(屏末[0] - 屏指[0], 屏末[1] - 屏指[1]) : 0;
+      if (距 > 2) {
+        预览.push([地形指针[0], 地形指针[1]]);
+        if (是面 && 预览.length >= 3) 预览.push([预览[0][0], 预览[0][1]]);
+      }
+    }
+    if (预览.length >= 2) {
+      const 片们 = 地形折线路径(预览, false);
+      if (片们.length) {
+        目标.save();
+        目标.strokeStyle = 地形约束色;
+        目标.lineWidth = 2;
+        目标.lineJoin = 'round';
+        目标.lineCap = 'round';
+        目标.globalAlpha = 0.85;
+        目标.setLineDash([6, 5]);
+        地形画折线段(目标, 片们);
+        目标.restore();
+      }
+    }
+    地形画顶点(目标, 草稿.点, true, 是面);
+  }
+
+  function 地形画擦除圈(目标) {
+    if (地形工具 !== '擦' || !地形指针屏) return;
+    const [x, y] = 地形指针屏;
+    目标.save();
+    目标.beginPath();
+    目标.arc(x, y, 地形擦半径, 0, Math.PI * 2);
+    目标.fillStyle = 'rgba(255, 250, 240, 0.28)';
+    目标.fill();
+    目标.strokeStyle = 地形约束色;
+    目标.lineWidth = 1.6;
+    目标.globalAlpha = 0.9;
+    目标.stroke();
+    目标.restore();
+  }
+
+  function 地形点同(a, b) {
+    if (!a || !b) return !a && !b;
+    return a.型 === b.型 && a.形 === b.形 && a.点 === b.点;
+  }
+
+  function 地形找控制点(px, py) {
+    let 最 = 地形吸附半径 + 1e-6, 中 = null;
+    for (const 型 of ['线', '面']) {
+      const 列 = 地形约束[型];
+      for (let 形 = 0; 形 < 列.length; 形++) {
+        const 项 = 列[形];
+        const 点们 = 项 && 项.点;
+        if (!点们) continue;
+        for (let pi = 0; pi < 点们.length; pi++) {
+          const s = 地形经纬到屏(点们[pi]);
+          if (!s) continue;
+          const d = Math.hypot(s[0] - px, s[1] - py);
+          if (d <= 地形吸附半径 && d < 最) { 最 = d; 中 = { 型, 形, 点: pi }; }
+        }
+      }
+    }
+    return 中;
+  }
+
+  function 地形画悬停(px, py) {
+    if (!地形模式 || !地形可用()) return;
+    const 经纬 = 地形屏幕到经纬(px, py);
+    let 新格 = null;
+    try { 新格 = 经纬 ? window.h3.latLngToCell(经纬[1], 经纬[0], 地形固定层) : null; } catch (错) { 新格 = null; }
+    const 新屏 = 经纬 ? [px, py] : null;
+    const 屏变 = (新屏 == null) !== (地形指针屏 == null)
+      || (新屏 && (新屏[0] !== 地形指针屏[0] || 新屏[1] !== 地形指针屏[1]));
+    let 新悬点 = null;
+    if (地形工具 === '无' && 经纬) {
+      if (地形点拖拽) 新悬点 = { 型: 地形点拖拽.型, 形: 地形点拖拽.形, 点: 地形点拖拽.点 };
+      else if (地形高度拖拽) 新悬点 = { 型: 地形高度拖拽.型, 形: 地形高度拖拽.形, 点: 地形高度拖拽.点 };
+      else 新悬点 = 地形找控制点(px, py);
+    }
+    const 悬变 = !地形点同(新悬点, 地形悬停点);
+    if (新格 !== 地形悬停格 || JSON.stringify(经纬) !== JSON.stringify(地形指针) || 屏变 || 悬变) {
+      地形悬停格 = 新格;
+      地形指针 = 经纬;
+      地形指针屏 = 新屏;
+      地形悬停点 = 新悬点;
+      排画地形();
+      if (悬变 || 屏变) 更新光标();
+    }
+  }
+
+  let 地形画待 = 0;
+  function 排画地形() {
+    if (地形画待) return;
+    地形画待 = requestAnimationFrame(() => {
+      地形画待 = 0;
+      if (地形模式) 画地形();
+    });
+  }
+
+  let 地形临时提示 = '';
+  let 地形提示计时 = 0;
+  function 地形报(文) {
+    地形临时提示 = 文 || '';
+    if (地形提示计时) { clearTimeout(地形提示计时); 地形提示计时 = 0; }
+    if (文) {
+      地形提示计时 = setTimeout(() => {
+        地形提示计时 = 0;
+        地形临时提示 = '';
+        if (地形模式) 地形更新顶栏();
+      }, 2400);
+    }
+    if (地形模式) 地形更新顶栏();
+  }
+
+  function 地形更新顶栏() {
+    if (!地形提示) return;
+    if (!地形模式) {
+      地形提示.hidden = true;
+      地形提示.textContent = '';
+      地形提示.title = '';
+      return;
+    }
+    地形提示.hidden = false;
+    // 顶栏只给最基础的当前状态，不暴露 res、分级、计数等实现参数。
+    let 文 = '地形模式 按“t”切换';
+    if (地形工具 === '线') 文 = '画线 · 左键加点 · 右键结束 · Q 返回';
+    else if (地形工具 === '面') 文 = '画面 · 左键加点 · 点起点/右键闭合 · Q 返回';
+    else if (地形工具 === '擦') 文 = '擦点 · 左键或拖动擦除 · Q 返回';
+    if (地形临时提示) 文 += ' · ' + 地形临时提示;
+    地形提示.textContent = 文;
+    地形提示.title = 文;
   }
 
   function 画地形() {
     if (!地形模式 || !地形上) return;
-    const 层 = 地形层级();
     const [宽, 高] = 尺寸();
+    地形上.save();
+    地形上.setTransform(dpr, 0, 0, dpr, 0, 0);
     地形上.clearRect(0, 0, 宽, 高);
-    let 用GL = false;
-    const GL禁用 = new URLSearchParams(location.search).get('terrainGL') === '0';
-    if (投影项.球 && !GL禁用 && window.地形填充GL && window.地形填充GL.可用) {
-      用GL = 地形画GL填充(层);
+    地形画网格层(地形上);
+    地形画已存约束(地形上);
+    const 预览用GL = !!(window.地形预览 && 地形预览.可用());
+    if (阶段3预览开) {
+      // 实际高程在高一层 WebGL 画布上铺贴图；交互/草稿在再上一层
+    } else if (阶段2预览开) {
+      if (!预览用GL) 地形画阶段2预览层(地形上);
+    } else {
+      地形画预览层(地形上);   // 阶段 1 调试预览
     }
-    if (!用GL) {
-      if (window.地形填充GL && window.地形填充GL.设可见) window.地形填充GL.设可见(false);
-      地形画填充(层);
+    地形上.restore();
+    if (地形交互上) {
+      地形交互上.save();
+      地形交互上.setTransform(dpr, 0, 0, dpr, 0, 0);
+      地形交互上.clearRect(0, 0, 宽, 高);
+      地形画悬停格(地形交互上);
+      地形画悬停点(地形交互上);
+      地形画草稿(地形交互上);
+      地形画擦除圈(地形交互上);
+      地形交互上.restore();
     }
-    if (地形显示全部边界) {
-      const 路径 = 地形建全路径(层);
-      地形上.save();
-      地形上.setTransform(dpr, 0, 0, dpr, 0, 0);
-      地形上.globalAlpha = 0.55;
-      地形上.strokeStyle = 地形网格色();
-      地形上.lineWidth = 1.25;
-      地形上.stroke(路径);
-      地形上.restore();
-    }
-    地形画悬停(层);
-    if (地形提示) {
-      地形提示.hidden = false;
-      let 文 = 'H3 res ' + 层;
-      if (地形显示全部边界) 文 += ' · 全部网格';
-      文 += ' · K ' + (地形显示全部边界 ? '隐藏' : '显示') + '全部网格 · T 退出';
-      地形提示.textContent = 文;
-    }
+    阶段预览绘制GL();
+    地形更新顶栏();
   }
 
-  function 刷地形高度(px, py, 信息) {
-    if (!地形高度) return;
-    if (!地形模式 || !信息) {
-      地形高度.hidden = true;
-      return;
+  function 更新地形悬停(px, py) {
+    地形画悬停(px, py);
+  }
+
+  /* ── 地形工具与约束数据 ──────────────────────────────── */
+
+  function 地形设工具(名) {
+    if (!地形模式) return;
+    if (名 !== '线' && 名 !== '面' && 名 !== '擦') 名 = '无';
+    if (地形工具 === 名) return;
+    地形结束所有交互();
+    地形工具 = 名;
+    地形草稿 = null;
+    地形临时提示 = '';
+    if (地形提示计时) { clearTimeout(地形提示计时); 地形提示计时 = 0; }
+    更新光标();
+    地形更新顶栏();
+    排画地形();
+  }
+
+  function 地形取消工具() {
+    if (!地形模式) return;
+    地形结束所有交互();
+    const 旧 = 地形工具;
+    地形工具 = '无';
+    地形草稿 = null;
+    地形临时提示 = '';
+    if (地形提示计时) { clearTimeout(地形提示计时); 地形提示计时 = 0; }
+    更新光标();
+    地形更新顶栏();
+    排画地形();
+    if (旧 === '无') return;
+  }
+
+  function 地形添点(px, py) {
+    if (!地形模式 || (地形工具 !== '线' && 地形工具 !== '面')) return;
+    const 经纬 = 地形屏幕到经纬(px, py);
+    if (!经纬) return;
+    if (地形工具 === '面' && 地形草稿 && 地形草稿.点.length >= 3) {
+      const 起屏 = 地形经纬到屏(地形草稿.点[0]);
+      if (起屏 && Math.hypot(起屏[0] - px, 起屏[1] - py) <= 9) { 地形完成草稿(); return; }
     }
-    const [宽, 高] = 尺寸();
+    if (!地形草稿 || 地形草稿.型 !== 地形工具) 地形草稿 = { 型: 地形工具, 点: [] };
+    const 上点 = 地形草稿.点[地形草稿.点.length - 1];
+    if (上点) {
+      const 上屏 = 地形经纬到屏(上点);
+      if (上屏 && Math.hypot(上屏[0] - px, 上屏[1] - py) < 3) return;
+    }
+    地形草稿.点.push(经纬);
+    地形临时提示 = '';
+    地形更新顶栏();
+    排画地形();
+  }
+
+  function 地形完成草稿(取消 = false) {
+    const 草稿 = 地形草稿;
+    if (!草稿) return false;
+    const 最少 = 草稿.型 === '面' ? 3 : 2;
+    if (取消 || 草稿.点.length < 最少) {
+      地形草稿 = null;
+      if (!取消) 地形报(草稿.型 === '面' ? '面至少需要 3 个点，草稿已取消' : '线至少需要 2 个点，草稿已取消');
+      else 地形更新顶栏();
+      排画地形();
+      return false;
+    }
+    const 点 = 草稿.点.map((p) => [p[0], p[1]]);
+    if (草稿.型 === '面') 地形约束.面.push({ 点, 高: 点.map(() => null) });
+    else 地形约束.线.push({ 点, 高: 点.map(() => null) });
+    地形草稿 = null;
+    地形版本++;
+    地形临时提示 = '';
+    地形提交();
+    地形更新顶栏();
+    排画地形();
+    return true;
+  }
+
+  /* ── 橡皮：按屏幕距离逐点擦除折线/多边形顶点 ─────────── */
+
+  function 地形擦除在(px, py) {
+    if (!地形模式 || 地形工具 !== '擦') return 0;
+    let 总擦 = 0;
+    const 新组 = { 线: [], 面: [] };
+    for (const 型 of ['线', '面']) {
+      const 最少 = 型 === '面' ? 3 : 2;
+      const 列 = 地形约束[型];
+      for (const 项 of 列) {
+        const 点们 = 项 && 项.点;
+        if (!点们 || !点们.length) continue;
+        const 留 = [], 留高 = [];
+        const 高们 = Array.isArray(项.高) ? 项.高 : null;
+        let 删 = 0;
+        for (let pi = 0; pi < 点们.length; pi++) {
+          const p = 点们[pi];
+          const s = 地形经纬到屏(p);
+          if (s && Math.hypot(s[0] - px, s[1] - py) <= 地形擦半径) { 删++; 总擦++; }
+          else {
+            留.push(p);
+            if (高们) 留高.push(高们[pi] === undefined ? null : 高们[pi]);
+          }
+        }
+        if (!删) { 新组[型].push(项); continue; }
+        // 删点后若不足最少点数（线 2、面 3），整个图元失效并移除；否则保留剩余点及手动高程。
+        if (留.length >= 最少) 新组[型].push({ 点: 留, 高: 高们 ? 留高 : 留.map(() => null) });
+      }
+    }
+    if (!总擦) return 0;
+    地形约束 = 新组;
+    地形版本++;
+    if (地形擦除) 地形擦除.改过 = true;
+    地形更新顶栏();
+    排画地形();
+    return 总擦;
+  }
+
+  function 地形擦除开始(px, py, e) {
+    if (!地形模式 || 地形工具 !== '擦') return;
+    if (地形擦除) 地形擦除结束();
+    地形擦除 = {
+      按下: true, 改过: false,
+      指针: e && e.pointerId !== undefined ? e.pointerId : undefined,
+    };
+    if (e && 画布.setPointerCapture && e.pointerId !== undefined) {
+      try { 画布.setPointerCapture(e.pointerId); } catch (错) { /* 合成事件 */ }
+    }
+    地形指针屏 = [px, py];
+    地形擦除在(px, py);
+    更新光标();
+  }
+
+  function 地形擦除拖动(px, py) {
+    if (!地形模式 || !地形擦除 || !地形擦除.按下) return;
+    地形指针屏 = [px, py];
+    地形擦除在(px, py);
+    更新地形悬停(px, py);
+  }
+
+  function 地形擦除结束() {
+    const 擦 = 地形擦除;
+    if (!擦) return;
+    地形擦除 = null;
+    if (擦.指针 !== undefined) {
+      try { 画布.releasePointerCapture(擦.指针); } catch (错) { /* 已自动释放 */ }
+    }
+    if (擦.改过) 地形提交();
+    更新光标();
+    地形更新顶栏();
+    排画地形();
+  }
+
+  /* ── 空闲模式：折线顶点吸附、左键拖点、右键拖高程 ───── */
+
+  function 地形隐藏高度弹窗() {
+    if (地形高度) 地形高度.hidden = true;
+  }
+
+  function 地形显示高度弹窗(px, py, 高) {
+    if (!地形高度) return;
+    if (地形高度值) 地形高度值.textContent = 地形高度取十位(高) + 'm';
+    if (地形高度色) 地形高度色.style.background = 地形高度颜色(高);
     地形高度.hidden = false;
-    地形高度.textContent = 地形值文本(信息.值, !!信息.平均);
-    const 宽盒 = 地形高度.offsetWidth || 120;
-    const 高盒 = 地形高度.offsetHeight || 24;
-    let x = px + 14, y = py + 14;
-    if (x + 宽盒 > 宽 - 8) x = Math.max(8, px - 宽盒 - 14);
-    if (y + 高盒 > 高 - 8) y = Math.max(8, py - 高盒 - 14);
+    const [宽, 高画] = 尺寸();
+    const 盒宽 = 地形高度.offsetWidth || 58, 盒高 = 地形高度.offsetHeight || 58;
+    let x = px + 16, y = py + 16;
+    if (x + 盒宽 > 宽 - 8) x = px - 盒宽 - 16;
+    if (y + 盒高 > 高画 - 8) y = py - 盒高 - 16;
+    x = Math.max(8, Math.min(宽 - 盒宽 - 8, x));
+    y = Math.max(8, Math.min(高画 - 盒高 - 8, y));
     地形高度.style.left = x + 'px';
     地形高度.style.top = y + 'px';
   }
 
-  function 更新地形悬停(px, py) {
-    if (!地形模式 || !地形可用()) return;
-    const 层 = 地形层级();
-    let 经纬 = null;
-    try { 经纬 = 反投([px, py]); } catch (错) { 经纬 = null; }
-    if (!经纬 || !isFinite(经纬[0]) || !isFinite(经纬[1]) || Math.abs(经纬[1]) > 90) {
-      if (地形悬停格) { 地形悬停格 = null; 地形画悬停(层); }
-      地形悬停值 = null;
-      刷地形高度(px, py, null);
+  function 地形开始点拖拽(px, py, e) {
+    const 中 = 地形悬停点;
+    if (!中) return false;
+    if (地形高度拖拽) 地形结束高度拖拽();
+    地形点拖拽 = {
+      型: 中.型, 形: 中.形, 点: 中.点,
+      指针: e && e.pointerId !== undefined ? e.pointerId : undefined,
+      改过: false,
+    };
+    if (e && 画布.setPointerCapture && e.pointerId !== undefined) {
+      try { 画布.setPointerCapture(e.pointerId); } catch (错) { /* 合成事件 */ }
+    }
+    地形指针屏 = [px, py];
+    更新光标();
+    排画地形();
+    return true;
+  }
+
+  function 地形点拖到(px, py) {
+    const d = 地形点拖拽;
+    if (!d) return;
+    const 列 = 地形约束[d.型];
+    const 项 = 列 && 列[d.形];
+    const p = 项 && 项.点 && 项.点[d.点];
+    if (!p) { 地形结束点拖拽(); return; }
+    const 经纬 = 地形屏幕到经纬(px, py);
+    if (!经纬) return;
+    地形指针屏 = [px, py];
+    if (Math.hypot(经纬[0] - p[0], 经纬[1] - p[1]) < 1e-9) return;
+    项.点[d.点] = 经纬;
+    d.改过 = true;
+    地形版本++;
+    排画地形();
+  }
+
+  function 地形结束点拖拽(px, py) {
+    const d = 地形点拖拽;
+    if (!d) return;
+    地形点拖拽 = null;
+    if (d.指针 !== undefined) {
+      try { 画布.releasePointerCapture(d.指针); } catch (错) { /* 已自动释放 */ }
+    }
+    if (d.改过) 地形提交();
+    更新光标();
+    if (px != null && py != null) 更新地形悬停(px, py);
+    else { 地形悬停点 = null; 排画地形(); }
+  }
+
+  function 地形开始高度拖拽(px, py, e) {
+    let 中 = 地形悬停点;
+    if (!中) { 中 = 地形找控制点(px, py); 地形悬停点 = 中; }
+    if (!中) return false;
+    if (地形点拖拽) 地形结束点拖拽();
+    const 列 = 地形约束[中.型];
+    const 项 = 列 && 列[中.形];
+    if (!项 || !Array.isArray(项.点) || !项.点[中.点]) return false;
+    const 有效 = 中.型 === '面' ? 地形面有效高程们(项) : 地形线有效高程们(项);
+    const 起高 = 有效.值[中.点];
+    const 原值 = Array.isArray(项.高) ? 项.高[中.点] : null;
+    const 原高 = 原值 !== null && 原值 !== undefined && isFinite(Number(原值)) ? 地形高度钳制(Number(原值)) : null;
+    地形高度拖拽 = {
+      型: 中.型, 形: 中.形, 点: 中.点,
+      指针: e && e.pointerId !== undefined ? e.pointerId : undefined,
+      起Y: py, 起高, 原高, 原本显式: 原高 !== null,
+      当前高: 起高, 显式: 原高 !== null, 改过: false,
+    };
+    if (e && 画布.setPointerCapture && e.pointerId !== undefined) {
+      try { 画布.setPointerCapture(e.pointerId); } catch (错) { /* 合成事件 */ }
+    }
+    地形指针屏 = [px, py];
+    地形显示高度弹窗(px, py, 起高);
+    更新光标();
+    排画地形();
+    return true;
+  }
+
+  function 地形高度拖到(px, py) {
+    const d = 地形高度拖拽;
+    if (!d) return;
+    const 列 = 地形约束[d.型];
+    const 项 = 列 && 列[d.形];
+    if (!项 || !Array.isArray(项.点) || !项.点[d.点]) { 地形结束高度拖拽(); return; }
+    地形指针屏 = [px, py];
+    // 向上拖 = 升高（起Y - py 为正），向下拖 = 降低；限制 -7000..7000，按 10m 取整。
+    const 原始 = d.起高 + (d.起Y - py) * 地形高度拖拽步;
+    let 新, 新显式;
+    if (Math.abs(原始 - d.起高) < 0.5) {
+      新 = d.起高;
+      新显式 = d.原本显式;
+      if (Array.isArray(项.高)) 项.高[d.点] = d.原高;
+    } else {
+      新 = 地形高度钳制(地形高度取十位(原始));
+      新显式 = true;
+      if (!Array.isArray(项.高)) 项.高 = 项.点.map(() => null);
+      while (项.高.length < 项.点.length) 项.高.push(null);
+      项.高[d.点] = 新;
+    }
+    const 净变 = (新显式 !== d.原本显式) || (新显式 && 新 !== d.原高);
+    const 变 = 新 !== d.当前高 || 新显式 !== d.显式 || 净变 !== d.改过;
+    d.当前高 = 新; d.显式 = 新显式; d.改过 = 净变;
+    if (变) {
+      地形版本++;
+      排画地形();
+    }
+    地形显示高度弹窗(px, py, 新);
+  }
+
+  function 地形结束高度拖拽(px, py) {
+    const d = 地形高度拖拽;
+    if (!d) return;
+    地形高度拖拽 = null;
+    if (d.指针 !== undefined) {
+      try { 画布.releasePointerCapture(d.指针); } catch (错) { /* 已自动释放 */ }
+    }
+    地形隐藏高度弹窗();
+    if (d.改过) 地形提交();
+    更新光标();
+    if (px != null && py != null) 更新地形悬停(px, py);
+    else { 地形悬停点 = null; 排画地形(); }
+  }
+
+  function 地形结束所有交互() {
+    if (地形点拖拽) 地形结束点拖拽();
+    if (地形高度拖拽) 地形结束高度拖拽();
+    if (地形擦除) 地形擦除结束();
+    地形悬停点 = null;
+    地形隐藏高度弹窗();
+  }
+
+  /* ── 吸附点快捷操作：Shift+右键取消高度 / Ctrl+左键插入邻段中点 / Ctrl+右键删点 ── */
+
+  function 地形取消点高度(中) {
+    if (!中) return false;
+    const 列 = 地形约束[中.型];
+    const 项 = 列 && 列[中.形];
+    if (!项 || !Array.isArray(项.高)) return false;
+    const 旧 = 项.高[中.点];
+    if (旧 === null || 旧 === undefined || !isFinite(Number(旧))) return false;
+    项.高[中.点] = null;
+    地形版本++;
+    地形提交();
+    return true;
+  }
+
+  function 地形插入邻段中点(中, px, py) {
+    if (!中) return false;
+    const 列 = 地形约束[中.型];
+    const 项 = 列 && 列[中.形];
+    const 点们 = 项 && 项.点;
+    if (!点们) return false;
+    const n = 点们.length, i = 中.点, 是面 = 中.型 === '面';
+    if (i < 0 || i >= n) return false;
+    const 高们 = Array.isArray(项.高) ? 项.高 : null;
+    const 左 = 是面 ? (i - 1 + n) % n : (i > 0 ? i - 1 : -1);
+    const 右 = 是面 ? i : (i < n - 1 ? i : -1);
+    const 左中 = 左 >= 0 ? (是面 ? 地形环曲线段(点们, 左, 2)[1] : 地形线曲线段(点们, 左, 2)[1]) : null;
+    const 右中 = 右 >= 0 ? (是面 ? 地形环曲线段(点们, 右, 2)[1] : 地形线曲线段(点们, 右, 2)[1]) : null;
+    const 新点 = [], 新高 = [];
+    for (let k = 0; k < n; k++) {
+      if (k === i && 左中) { 新点.push([左中[0], 左中[1]]); 新高.push(null); }
+      新点.push([点们[k][0], 点们[k][1]]);
+      新高.push(高们 && 高们[k] !== undefined ? 高们[k] : null);
+      if (k === i && 右中) { 新点.push([右中[0], 右中[1]]); 新高.push(null); }
+    }
+    if (!左中 && !右中) return false;
+    地形约束[中.型][中.形] = { 点: 新点, 高: 新高 };
+    const 新原序 = i + (左中 ? 1 : 0);
+    地形版本++;
+    地形提交();
+    地形悬停点 = { 型: 中.型, 形: 中.形, 点: 新原序 };
+    if (px != null && py != null) 更新地形悬停(px, py);
+    else 排画地形();
+    更新光标();
+    return true;
+  }
+
+  function 地形删除点(中, px, py) {
+    if (!中) return false;
+    const 列 = 地形约束[中.型];
+    const 项 = 列 && 列[中.形];
+    const 点们 = 项 && 项.点;
+    if (!点们) return false;
+    const n = 点们.length, i = 中.点, 最少 = 中.型 === '面' ? 3 : 2;
+    if (i < 0 || i >= n) return false;
+    const 高们 = Array.isArray(项.高) ? 项.高 : null;
+    const 新点 = [], 新高 = [];
+    for (let k = 0; k < n; k++) {
+      if (k === i) continue;
+      新点.push([点们[k][0], 点们[k][1]]);
+      新高.push(高们 && 高们[k] !== undefined ? 高们[k] : null);
+    }
+    地形悬停点 = null;
+    地形隐藏高度弹窗();
+    地形版本++;
+    if (新点.length < 最少) 列.splice(中.形, 1);
+    else 地形约束[中.型][中.形] = { 点: 新点, 高: 新高 };
+    地形提交();
+    if (px != null && py != null) 更新地形悬停(px, py);
+    else 排画地形();
+    更新光标();
+    return true;
+  }
+
+  /* ── 地形模式专用撤回栈（Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y） ── */
+
+  function 地形约束存() {
+    return JSON.parse(JSON.stringify({ 线: 地形约束.线, 面: 地形约束.面 }));
+  }
+
+  function 地形恢复约束快照(快照) {
+    const 新 = JSON.parse(JSON.stringify(快照 || { 线: [], 面: [] }));
+    地形约束 = {
+      线: Array.isArray(新.线) ? 新.线 : [],
+      面: Array.isArray(新.面) ? 新.面 : [],
+    };
+  }
+
+  function 地形历史重置() {
+    地形历史栈 = [地形约束存()];
+    地形历史位 = 0;
+  }
+
+  // 所有会修改约束的地形操作在完成时调用：压入地形撤回栈 + 记全局历史/保存。
+  function 地形提交() {
+    if (!地形模式) { 记历史(); return; }
+    if (地形历史位 < 0 || !地形历史栈.length) 地形历史重置();
+    const 快照 = 地形约束存();
+    if (地形历史位 < 地形历史栈.length - 1) 地形历史栈.length = 地形历史位 + 1;
+    地形历史栈.push(快照);
+    if (地形历史栈.length > 地形历史上限) 地形历史栈.shift();
+    地形历史位 = 地形历史栈.length - 1;
+    记历史();
+    阶段1失效('约束已变更，请重新预览');
+  }
+
+  function 地形应用历史快照() {
+    地形结束所有交互();
+    地形草稿 = null;
+    地形版本++;
+    记历史();
+    阶段1失效('约束已变更，请重新预览');
+    地形更新顶栏();
+    排画地形();
+  }
+
+  function 地形撤销() {
+    if (!地形模式) return false;
+    if (地形点拖拽 || 地形高度拖拽 || 地形擦除) return false;
+    // 未完成的草稿不算一次提交：先取消草稿，再下一次撤回才回退已完成的约束。
+    if (地形草稿) {
+      地形草稿 = null;
+      排画地形();
+      更新光标();
+      return true;
+    }
+    if (!地形历史栈.length || 地形历史位 <= 0) return false;
+    地形历史位--;
+    地形恢复约束快照(地形历史栈[地形历史位]);
+    地形应用历史快照();
+    return true;
+  }
+
+  function 地形重做() {
+    if (!地形模式) return false;
+    if (地形点拖拽 || 地形高度拖拽 || 地形擦除) return false;
+    if (地形草稿) 地形草稿 = null;
+    if (地形历史位 >= 地形历史栈.length - 1) return false;
+    地形历史位++;
+    地形恢复约束快照(地形历史栈[地形历史位]);
+    地形应用历史快照();
+    return true;
+  }
+
+  /* ══ 阶段 1 客户端：底面提取、Worker 调度、进度窗、预览与冲突报告 ══ */
+
+  // 球面环绕数：P 在环内时切平面方向角累计约 ±2π，环外约 0；跨日期变更线/极区/环方向稳定。
+  function 阶段1环含点(p, 环向) {
+    if (!环向 || 环向.length < 3) return false;
+    let 和 = 0;
+    for (let i = 0; i < 环向.length; i++) {
+      const a = 环向[i], b = 环向[(i + 1) % 环向.length];
+      const pa = a[0] * p[0] + a[1] * p[1] + a[2] * p[2];
+      const pb = b[0] * p[0] + b[1] * p[1] + b[2] * p[2];
+      let ax = a[0] - pa * p[0], ay = a[1] - pa * p[1], az = a[2] - pa * p[2];
+      let bx = b[0] - pb * p[0], by = b[1] - pb * p[1], bz = b[2] - pb * p[2];
+      const la = Math.hypot(ax, ay, az), lb = Math.hypot(bx, by, bz);
+      if (la < 1e-12 || lb < 1e-12) {
+        if (la < 1e-12 && pa > 0.999999) return true;
+        if (lb < 1e-12 && pb > 0.999999) return true;
+        continue;
+      }
+      ax /= la; ay /= la; az /= la;
+      bx /= lb; by /= lb; bz /= lb;
+      const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+      const sin = p[0] * cx + p[1] * cy + p[2] * cz;
+      const cos = Math.max(-1, Math.min(1, ax * bx + ay * by + az * bz));
+      和 += Math.atan2(sin, cos);
+    }
+    return Math.abs(和) > Math.PI;
+  }
+
+  function 阶段1层环到世界(层, 环) {
+    const 模 = 层.模型, 摆 = 层.摆位 || 默认摆位();
+    const 高 = Math.max(1e-9, 模.元 && 模.元.高 ? 模.元.高 : 1);
+    const 缩 = Number(摆.角径) / 高;
+    const 扫 = Number(摆.弯曲) || 0;
+    const 弯 = 扫 ? 环.map((p) => 弯点(p, 扫, ...弯宽高(模))) : 环;
+    const 球 = K.贴球面(弯, [Number(摆.经度) || 0, Number(摆.纬度) || 0], 缩, -(Number(摆.旋转) || 0));
+    return 球.map((p) => [K.规范经度(p[0]), p[1]]);
+  }
+
+  function 阶段1色白不白(色串) {
+    const rgba = 取颜色RGBA(色串, null);
+    if (!rgba) return { 可用: false, 白: false };
+    const [r, g, b, a] = rgba;
+    const 最大 = Math.max(r, g, b), 最小 = Math.min(r, g, b), 亮 = (最大 + 最小) / 2;
+    const 差 = 最大 - 最小;
+    const 饱 = 差 < 1e-9 ? 0 : 差 / Math.max(1e-9, 1 - Math.abs(2 * 亮 - 1));
+    return { 可用: a > 0.02, 白: 亮 >= 0.90 && 饱 <= 0.10 };
+  }
+
+  // 读取已有填充面（含洞）；白色且环绕极点的面组判为冰盖。只把世界环/冰盖标记发给 Worker。
+  function 阶段1收集底面() {
+    const 底面们 = [];
+    let 面层数 = 0, 组数 = 0, 冰盖面数 = 0;
+    for (const 层 of 图层表) {
+      const 模 = 层 && 层.模型;
+      if (!模 || 是图模型(模) || !模.填充 || !Array.isArray(模.环) || !模.环.length) continue;
+      const 色 = 阶段1色白不白(模.填充);
+      if (!色.可用) continue;
+      let 用 = 0;
+      for (const 组 of 取面组(模)) {
+        const 外模 = 模.环[组.外];
+        if (!外模 || 外模.length < 3) continue;
+        const 外环 = 阶段1层环到世界(层, 外模);
+        if (外环.length < 3) continue;
+        const 外向量 = 外环.map((p) => K.向量(p[0], p[1]));
+        const 含北 = 阶段1环含点([0, 0, 1], 外向量);
+        const 含南 = 阶段1环含点([0, 0, -1], 外向量);
+        const 洞们 = [];
+        for (const di of 组.洞 || []) {
+          const 洞模 = 模.环[di];
+          if (!洞模 || 洞模.length < 3) continue;
+          const 环 = 阶段1层环到世界(层, 洞模);
+          if (环.length >= 3) 洞们.push(环);
+        }
+        const 冰盖 = !!(色.白 && (含北 || 含南));
+        if (冰盖) 冰盖面数++;
+        底面们.push({ 层名: 层.名 || 层.id, 外环, 洞们, 冰盖 });
+        用++; 组数++;
+      }
+      if (用) 面层数++;
+    }
+    return { 底面们, 面层数, 组数, 冰盖面数 };
+  }
+
+  /* ── Worker 调度 ── */
+
+  function 阶段1取工人() {
+    if (阶段1工人) return 阶段1工人;
+    const w = new Worker('js/地形计算Worker.js?v=' + encodeURIComponent(地图脚本版本));
+    w.onmessage = (事件) => {
+      const m = 事件.data || {};
+      if (m.类型 === '进度') { 阶段1进度消息(m); return; }
+      if (m.类型 === '查询结果') {
+        const cb = 阶段1查询待.get(m.请求);
+        if (cb) { 阶段1查询待.delete(m.请求); cb(m.值 || null); }
+        return;
+      }
+      if (m.类型 === '完成') { 阶段1收到完成(m); return; }
+      if (m.类型 === '错误') { 阶段1收到错误(m.请求, m.消息 || '未知错误'); return; }
+    };
+    w.onerror = (事件) => {
+      阶段1工人 = null;
+      阶段1收到错误(阶段1当前请求 ? 阶段1当前请求.请求 : null, '本地计算线程错误：' + (事件 && 事件.message ? 事件.message : '未知错误'));
+    };
+    阶段1工人 = w;
+    return w;
+  }
+
+  function 阶段1时长文(ms) {
+    if (ms == null || !isFinite(Number(ms))) return '—';
+    const v = Number(ms);
+    return v < 1000 ? Math.round(v) + 'ms' : (v / 1000).toFixed(2) + 's';
+  }
+
+  function 阶段1进度重置(定义们) {
+    const 步骤们 = Array.isArray(定义们) && 定义们.length ? 定义们 : 阶段1步骤定义;
+    阶段1当前步骤定义 = 步骤们;
+    阶段1进度完成 = false;
+    阶段1进度开始 = performance.now();
+    阶段1步骤状态 = 步骤们.map((d) => ({ ...d, 状态: '等待', 进度: 0, 耗时: null, 说明: '' }));
+    if (阶段1进度表体) {
+      阶段1进度表体.textContent = '';
+      for (const st of 阶段1步骤状态) {
+        const row = document.createElement('div');
+        row.className = '地形进度行';
+        const 名 = document.createElement('span');
+        名.className = '地形进度项名';
+        名.textContent = st.名;
+        名.title = st.名;
+        const 态 = document.createElement('span');
+        态.className = '地形进度项态';
+        态.textContent = '等待';
+        const 进 = document.createElement('span');
+        进.className = '地形进度项进';
+        进.textContent = '—';
+        const 时 = document.createElement('span');
+        时.className = '地形进度项时';
+        时.textContent = '—';
+        row.append(名, 态, 进, 时);
+        阶段1进度表体.appendChild(row);
+        st.el = { 态, 进, 时 };
+      }
+    }
+    if (阶段1进度条) 阶段1进度条.style.width = '0%';
+    if (阶段1进度百分比) 阶段1进度百分比.textContent = '0%';
+    if (阶段1进度已用) 阶段1进度已用.textContent = '0.0s';
+    if (阶段1进度格数) 阶段1进度格数.textContent = (2 + 120 * Math.pow(7, 4)).toLocaleString('en-US');
+    if (阶段1进度运行) {
+      const 核 = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
+      阶段1进度运行.textContent = String(核);
+    }
+    if (阶段1进度日志) 阶段1进度日志.textContent = '正在启动本地计算线程…';
+    if (阶段1进度取消钮) { 阶段1进度取消钮.hidden = false; 阶段1进度取消钮.disabled = false; 阶段1进度取消钮.textContent = '取消'; }
+    if (阶段1进度完成钮) { 阶段1进度完成钮.hidden = true; 阶段1进度完成钮.disabled = false; 阶段1进度完成钮.textContent = '查看预览'; }
+    if (阶段1进度遮罩) 阶段1进度遮罩.hidden = false;
+    if (阶段1进度计时) clearInterval(阶段1进度计时);
+    阶段1进度计时 = setInterval(() => {
+      if (阶段1进度已用) 阶段1进度已用.textContent = ((performance.now() - 阶段1进度开始) / 1000).toFixed(1) + 's';
+    }, 100);
+  }
+
+  function 阶段1刷总进度() {
+    let p = 0;
+    for (const st of 阶段1步骤状态) p += st.权重 * ((st.状态 === '完成' || st.状态 === '跳过') ? 1 : (st.进度 || 0));
+    p = Math.max(0, Math.min(1, p));
+    if (阶段1进度条) 阶段1进度条.style.width = (p * 100).toFixed(1) + '%';
+    if (阶段1进度百分比) 阶段1进度百分比.textContent = Math.round(p * 100) + '%';
+  }
+
+  function 阶段1进度消息(m) {
+    if (!阶段1当前请求 || m.请求 !== 阶段1当前请求.请求) return;
+    const st = 阶段1步骤状态.find((x) => x.键 === m.步骤);
+    if (st) {
+      st.状态 = m.状态 || '计算中';
+      st.进度 = (st.状态 === '完成' || st.状态 === '跳过') ? 1 : Math.max(0, Math.min(1, Number(m.进度) || 0));
+      if (m.耗时 != null) st.耗时 = m.耗时;
+      if (m.说明) st.说明 = m.说明;
+      if (st.el) {
+        st.el.态.textContent = st.状态;
+        st.el.态.className = '地形进度项态 ' + st.状态;
+        st.el.进.textContent = st.状态 === '等待' ? '—' : Math.round(st.进度 * 100) + '%';
+        st.el.时.textContent = 阶段1时长文(st.耗时);
+      }
+      if (st.键 === '格网' && st.状态 === '完成' && 阶段1进度格数) 阶段1进度格数.textContent = '288,122';
+    }
+    if (m.说明 && 阶段1进度日志) 阶段1进度日志.textContent = m.说明;
+    阶段1刷总进度();
+  }
+
+  function 阶段1进度结束(文) {
+    if (阶段1进度计时) { clearInterval(阶段1进度计时); 阶段1进度计时 = 0; }
+    if (阶段1进度已用) 阶段1进度已用.textContent = ((performance.now() - 阶段1进度开始) / 1000).toFixed(1) + 's';
+    阶段1进度完成 = true;
+    for (const st of 阶段1步骤状态) {
+      if (st.状态 !== '完成') {
+        st.状态 = st.状态 === '等待' ? '跳过' : '完成';
+        st.进度 = 1;
+        if (st.el) {
+          st.el.态.textContent = st.状态;
+          st.el.态.className = '地形进度项态 ' + st.状态;
+          st.el.进.textContent = '100%';
+          st.el.时.textContent = 阶段1时长文(st.耗时);
+        }
+      }
+    }
+    阶段1刷总进度();
+    if (阶段1进度条) 阶段1进度条.style.width = '100%';
+    if (阶段1进度百分比) 阶段1进度百分比.textContent = '100%';
+    if (阶段1进度日志) 阶段1进度日志.textContent = 文 || '计算完成';
+    if (阶段1进度取消钮) 阶段1进度取消钮.hidden = true;
+    if (阶段1进度完成钮) { 阶段1进度完成钮.hidden = false; 阶段1进度完成钮.disabled = false; 阶段1进度完成钮.textContent = '查看预览'; }
+  }
+
+  function 阶段1进度失败(消息) {
+    if (阶段1进度计时) { clearInterval(阶段1进度计时); 阶段1进度计时 = 0; }
+    if (阶段1进度已用) 阶段1进度已用.textContent = ((performance.now() - 阶段1进度开始) / 1000).toFixed(1) + 's';
+    for (const st of 阶段1步骤状态) {
+      if (st.状态 === '计算中') {
+        st.状态 = '错误';
+        if (st.el) { st.el.态.textContent = '错误'; st.el.态.className = '地形进度项态 错误'; }
+      }
+    }
+    if (阶段1进度日志) 阶段1进度日志.textContent = '计算失败：' + 消息;
+    if (阶段1进度取消钮) 阶段1进度取消钮.hidden = true;
+    if (阶段1进度完成钮) { 阶段1进度完成钮.hidden = false; 阶段1进度完成钮.disabled = false; 阶段1进度完成钮.textContent = '关闭'; }
+  }
+
+  function 阶段1收到完成(m) {
+    const 当前 = 阶段1当前请求;
+    if (!当前 || 当前.请求 !== m.请求) return;
+    阶段1当前请求 = null;
+    阶段1计算中 = false;
+    const 摘要 = m.摘要 || {};
+    const 结果 = Object.assign({ 序号: ++阶段1结果序号, 时间: Date.now() }, 摘要, {
+      目标格Id们: Array.isArray(m.目标格Id们) ? m.目标格Id们 : [],
+      目标带们: m.目标带们 instanceof Uint8Array ? m.目标带们 : new Uint8Array(0),
+    });
+    阶段1结果 = 结果;
+    const 建阶段2结果 = (析) => Object.assign({ 序号: ++阶段2结果序号, 时间: Date.now() }, 析 || {}, {
+      粗模格Id们: Array.isArray(m.粗模格Id们) ? m.粗模格Id们 : [],
+      粗模带们: m.粗模带们 instanceof Uint8Array ? m.粗模带们 : new Uint8Array(0),
+      粗模贴图宽: Number(m.粗模贴图宽) || 0,
+      粗模贴图高: Number(m.粗模贴图高) || 0,
+      粗模贴图数据: m.粗模贴图数据 instanceof Uint8ClampedArray ? m.粗模贴图数据 : new Uint8ClampedArray(0),
+    });
+    if (m.阶段 === 2) {
+      阶段3结果 = null;
+      阶段3预览开 = false;
+      阶段3清除预览缓存();
+      const 结果2 = 建阶段2结果(m.阶段2摘要);
+      阶段2结果 = 结果2;
+      const 总耗时 = (结果.耗时 || 0) + (结果2.耗时 || 0);
+      const 范围 = Array.isArray(结果2.升降范围) ? (Math.round(结果2.升降范围[0]) + '~' + Math.round(结果2.升降范围[1]) + 'm') : '—';
+      阶段1进度结束('计算完成 · 用时 ' + (总耗时 / 1000).toFixed(2) + 's · 板块 ' + 结果2.板块数 + ' · 升降 ' + 范围 + ' · 报告 ' + 阶段真实冲突数(结果2) + ' 项');
+      阶段1状态文 = '';
+      阶段2应用结果(结果2);
+      if (当前.resolve) 当前.resolve(阶段2摘要(结果2));
       return;
     }
-    let 格 = null;
-    try { 格 = window.h3.latLngToCell(经纬[1], 经纬[0], 层); } catch (错) { 格 = null; }
-    if (格 !== 地形悬停格) {
-      地形悬停格 = 格;
-      地形画悬停(层);
+    if (m.阶段 === 3) {
+      const 结果2 = 建阶段2结果(m.阶段2摘要);
+      阶段2结果 = 结果2;
+      const 析3 = m.阶段3摘要 || {};
+      const 结果3 = Object.assign({ 序号: ++阶段3结果序号, 时间: Date.now() }, 析3, {
+        贴图宽: Number(m.贴图宽) || 0,
+        贴图高: Number(m.贴图高) || 0,
+        贴图数据: m.贴图数据 instanceof Uint8ClampedArray ? m.贴图数据 : new Uint8ClampedArray(0),
+      });
+      阶段3结果 = 结果3;
+      const 总耗时 = (结果.耗时 || 0) + (结果2.耗时 || 0) + (结果3.耗时 || 0);
+      const 范围 = Array.isArray(结果3.实际高程范围) ? (Math.round(结果3.实际高程范围[0]) + '~' + Math.round(结果3.实际高程范围[1]) + 'm') : '—';
+      阶段1进度结束('计算完成 · 用时 ' + (总耗时 / 1000).toFixed(2) + 's · 板块 ' + 结果2.板块数 + ' · 高程 ' + 范围 + ' · 报告 ' + 阶段真实冲突数(结果3) + ' 项');
+      阶段1状态文 = '';
+      阶段3应用结果(结果3);
+      if (当前.resolve) 当前.resolve(阶段3摘要(结果3));
+      return;
     }
-    地形悬停值 = 格 ? 地形单格值(格, 层) : null;
-    刷地形高度(px, py, 地形悬停值);
+    阶段2结果 = null;
+    阶段2预览开 = false;
+    阶段2清除预览缓存();
+    阶段3结果 = null;
+    阶段3预览开 = false;
+    阶段3清除预览缓存();
+    阶段1进度结束('计算完成 · 用时 ' + ((结果.耗时 || 0) / 1000).toFixed(2) + 's · 目标格 ' + 结果.目标格数 + ' · 报告 ' + 阶段真实冲突数(结果) + ' 项');
+    阶段1状态文 = '';
+    阶段1应用结果(结果);
+    if (当前.resolve) 当前.resolve(阶段1摘要(结果));
   }
 
-  function 地形切换全部() {
-    if (!地形模式) return;
-    地形显示全部边界 = !地形显示全部边界;
-    地形全路径缓存 = { 键: '', 路径: null };
-    画地形();
+  function 阶段1收到错误(请求, 消息) {
+    const 当前 = 阶段1当前请求;
+    if (!当前 || (请求 != null && 当前.请求 !== 请求)) return;
+    阶段1当前请求 = null;
+    阶段1计算中 = false;
+    阶段1进度失败(消息);
+    阶段1状态文 = '计算失败：' + 消息;
+    阶段1更新界面();
+    if (当前.reject) 当前.reject(new Error(消息));
   }
+
+  function 阶段1执行() {
+    if (阶段1计算中) return Promise.resolve(阶段1摘要(阶段1结果));
+    let 底面;
+    try { 底面 = 阶段1收集底面(); }
+    catch (错) {
+      阶段1状态文 = '计算失败：' + (错 && 错.message ? 错.message : 错);
+      阶段1更新界面();
+      return Promise.reject(错);
+    }
+    const 约束 = 地形导出().约束;
+    const 底面统计 = { 层数: 底面.面层数, 组数: 底面.组数, 冰盖面数: 底面.冰盖面数 };
+    阶段1计算中 = true;
+    阶段1状态文 = '';
+    阶段1进度重置(阶段1步骤定义);
+    const 请求 = ++阶段1请求号;
+    return new Promise((resolve, reject) => {
+      阶段1当前请求 = { 请求, resolve, reject };
+      let w;
+      try { w = 阶段1取工人(); }
+      catch (错) {
+        阶段1收到错误(请求, '无法创建本地计算线程：' + (错 && 错.message ? 错.message : 错));
+        return;
+      }
+      w.postMessage({ 命令: '阶段1', 请求, 底面们: 底面.底面们, 约束, 底面统计 });
+    });
+  }
+
+  function 阶段2执行() {
+    if (阶段1计算中) return Promise.resolve(阶段2摘要(阶段2结果));
+    let 底面;
+    try { 底面 = 阶段1收集底面(); }
+    catch (错) {
+      阶段1状态文 = '计算失败：' + (错 && 错.message ? 错.message : 错);
+      阶段1更新界面();
+      return Promise.reject(错);
+    }
+    const 约束 = 地形导出().约束;
+    const 底面统计 = { 层数: 底面.面层数, 组数: 底面.组数, 冰盖面数: 底面.冰盖面数 };
+    阶段1计算中 = true;
+    阶段1状态文 = '';
+    阶段1进度重置(阶段2步骤定义);
+    const 请求 = ++阶段1请求号;
+    return new Promise((resolve, reject) => {
+      阶段1当前请求 = { 请求, resolve, reject };
+      let w;
+      try { w = 阶段1取工人(); }
+      catch (错) {
+        阶段1收到错误(请求, '无法创建本地计算线程：' + (错 && 错.message ? 错.message : 错));
+        return;
+      }
+      w.postMessage({ 命令: '阶段2', 请求, 底面们: 底面.底面们, 约束, 底面统计 });
+    });
+  }
+
+  function 阶段3执行() {
+    if (阶段1计算中) return Promise.resolve(阶段3摘要(阶段3结果));
+    let 底面;
+    try { 底面 = 阶段1收集底面(); }
+    catch (错) {
+      阶段1状态文 = '计算失败：' + (错 && 错.message ? 错.message : 错);
+      阶段1更新界面();
+      return Promise.reject(错);
+    }
+    const 约束 = 地形导出().约束;
+    const 底面统计 = { 层数: 底面.面层数, 组数: 底面.组数, 冰盖面数: 底面.冰盖面数 };
+    阶段1计算中 = true;
+    阶段1状态文 = '';
+    阶段1进度重置(阶段3步骤定义);
+    const 请求 = ++阶段1请求号;
+    return new Promise((resolve, reject) => {
+      阶段1当前请求 = { 请求, resolve, reject };
+      let w;
+      try { w = 阶段1取工人(); }
+      catch (错) {
+        阶段1收到错误(请求, '无法创建本地计算线程：' + (错 && 错.message ? 错.message : 错));
+        return;
+      }
+      w.postMessage({ 命令: '阶段3', 请求, 底面们: 底面.底面们, 约束, 底面统计 });
+    });
+  }
+
+  function 阶段1取消计算() {
+    if (!阶段1计算中) return;
+    const 当前 = 阶段1当前请求;
+    阶段1当前请求 = null;
+    阶段1计算中 = false;
+    if (阶段1工人) { 阶段1工人.terminate(); 阶段1工人 = null; }
+    for (const [, cb] of 阶段1查询待) cb(null);
+    阶段1查询待.clear();
+    if (阶段1进度计时) { clearInterval(阶段1进度计时); 阶段1进度计时 = 0; }
+    if (阶段1进度遮罩) 阶段1进度遮罩.hidden = true;
+    阶段1状态文 = '已取消';
+    阶段1结果 = null;
+    阶段1预览开 = false;
+    阶段1清除预览缓存();
+    阶段2结果 = null;
+    阶段2预览开 = false;
+    阶段2清除预览缓存();
+    阶段3结果 = null;
+    阶段3预览开 = false;
+    阶段3清除预览缓存();
+    if (阶段1报告面板) 阶段1报告面板.hidden = true;
+    阶段1更新界面();
+    if (地形模式) 画地形();
+    if (当前 && 当前.reject) 当前.reject(new Error('已取消'));
+  }
+
+  function 阶段1查询(lon, lat) {
+    if ((!阶段1结果 && !阶段2结果 && !阶段3结果) || !阶段1工人) return Promise.resolve(null);
+    const 请求 = ++阶段1查询号;
+    return new Promise((resolve) => {
+      const 超时 = setTimeout(() => {
+        if (阶段1查询待.has(请求)) { 阶段1查询待.delete(请求); resolve(null); }
+      }, 5000);
+      阶段1查询待.set(请求, (值) => { clearTimeout(超时); resolve(值); });
+      try { 阶段1工人.postMessage({ 命令: '查询', 请求, lon, lat }); }
+      catch (错) { clearTimeout(超时); 阶段1查询待.delete(请求); resolve(null); }
+    });
+  }
+
+  function 阶段1摘要(结果 = 阶段1结果) {
+    if (!结果) return null;
+    return {
+      序号: 结果.序号, 时间: 结果.时间, 耗时: 结果.耗时, 格层: 结果.格层, 格数: 结果.格数,
+      掩膜统计: { ...结果.掩膜统计 }, 底面统计: { ...结果.底面统计 }, 目标格数: 结果.目标格数,
+      覆盖统计: { ...结果.覆盖统计 }, 约束统计: { ...结果.约束统计 },
+      目标范围: 结果.目标范围, 格网统计: { ...结果.格网统计 },
+      分项耗时: 结果.分项耗时 ? { ...结果.分项耗时 } : null,
+      格网缓存: !!结果.格网缓存,
+      报告数: 阶段真实冲突数(结果),
+      冲突们: (结果.冲突们 || []).map((x) => ({ ...x })),
+    };
+  }
+
+  /* ── 目标高程预览（res4 色带位图） ── */
+
+  function 阶段1清除预览缓存() {
+    if (阶段1预览计时) { clearTimeout(阶段1预览计时); 阶段1预览计时 = 0; 阶段1预览待键 = ''; }
+    阶段1预览缓存 = { 键: '', 位图: null, 格数: 0 };
+  }
+
+  function 阶段1预览键() {
+    if (!阶段1结果) return '';
+    return 阶段1结果.序号 + '|' + 阶段1结果.时间 + '|' + 地形网格键();
+  }
+
+  function 阶段1重建预览() {
+    if (!阶段1预览开 || !阶段1结果 || !地形画布) return;
+    const 键 = 阶段1预览键();
+    const 结果 = 阶段1结果;
+    const 起 = performance.now();
+    const 带路径 = new Map();
+    let 格数 = 0;
+    const 球 = 投影项.球;
+    const 半周 = 球 ? 0 : Math.PI * 基准() * 视图.倍率;
+    const Id们 = 结果.目标格Id们 || [], 带们 = 结果.目标带们 || [];
+    for (let k = 0; k < Id们.length; k++) {
+      const cell = Id们[k];
+      let 边;
+      try { 边 = window.h3.cellToBoundary(cell); } catch (错) { continue; }
+      const 屏 = [];
+      let 可 = true, 上 = null;
+      for (const [lat, lon] of 边) {
+        if (!地形经纬可见(lon, lat)) { 可 = false; break; }
+        const s = 地形经纬到屏([lon, lat]);
+        if (!s) { 可 = false; break; }
+        if (上 && !球 && Math.abs(s[0] - 上[0]) > 半周) { 可 = false; break; }
+        屏.push(s); 上 = s;
+      }
+      if (!可 || 屏.length < 3) continue;
+      if (!球 && Math.abs(屏[0][0] - 上[0]) > 半周) continue;
+      const 带 = 带们[k] == null ? 地形高度带索引(0) : 带们[k];
+      let 路径 = 带路径.get(带);
+      if (!路径) { 路径 = new Path2D(); 带路径.set(带, 路径); }
+      路径.moveTo(屏[0][0], 屏[0][1]);
+      for (let i = 1; i < 屏.length; i++) 路径.lineTo(屏[i][0], 屏[i][1]);
+      路径.closePath();
+      格数++;
+    }
+    const 位图 = document.createElement('canvas');
+    位图.width = 地形画布.width;
+    位图.height = 地形画布.height;
+    const 位上 = 位图.getContext('2d');
+    if (位上) {
+      位上.setTransform(dpr, 0, 0, dpr, 0, 0);
+      位上.globalAlpha = 0.95;
+      for (const [带, 路径] of 带路径) {
+        位上.fillStyle = 地形高度色带[带].色;
+        位上.fill(路径);
+      }
+    }
+    阶段1预览缓存 = { 键, 位图, 格数, 耗时: +(performance.now() - 起).toFixed(1) };
+  }
+
+  function 排阶段1预览重建() {
+    const 键 = 阶段1预览键();
+    if (阶段1预览计时 && 阶段1预览待键 === 键) return;
+    if (阶段1预览计时) clearTimeout(阶段1预览计时);
+    阶段1预览待键 = 键;
+    阶段1预览计时 = setTimeout(() => {
+      阶段1预览计时 = 0; 阶段1预览待键 = '';
+      if (!地形模式 || !阶段1预览开 || !阶段1结果) return;
+      阶段1重建预览();
+      if (地形模式) 画地形();
+    }, 80);
+  }
+
+  function 地形画预览层(目标) {
+    if (!阶段1预览开 || !阶段1结果) return;
+    const 键 = 阶段1预览键();
+    if (阶段1预览缓存.键 !== 键 || !阶段1预览缓存.位图) { 排阶段1预览重建(); return; }
+    const [宽, 高] = 尺寸();
+    目标.drawImage(阶段1预览缓存.位图, 0, 0, 宽, 高);
+  }
+
+  /* ── 阶段 2 粗模预览（res4 色带位图） ── */
+
+  function 阶段2清除预览缓存() {
+    if (阶段2预览计时) { clearTimeout(阶段2预览计时); 阶段2预览计时 = 0; 阶段2预览待键 = ''; }
+    阶段2预览缓存 = { 键: '', 位图: null, 格数: 0 };
+  }
+
+  function 阶段2预览键() {
+    if (!阶段2结果) return '';
+    return 阶段2结果.序号 + '|' + 阶段2结果.时间 + '|' + 地形网格键();
+  }
+
+  function 阶段2重建预览() {
+    if (!阶段2预览开 || !阶段2结果 || !地形画布) return;
+    const 键 = 阶段2预览键();
+    const 结果 = 阶段2结果;
+    const 起 = performance.now();
+    const 带路径 = new Map();
+    let 格数 = 0;
+    const 球 = 投影项.球;
+    const 半周 = 球 ? 0 : Math.PI * 基准() * 视图.倍率;
+    const Id们 = 结果.粗模格Id们 || [], 带们 = 结果.粗模带们 || [];
+    for (let k = 0; k < Id们.length; k++) {
+      const cell = Id们[k];
+      let 边;
+      try { 边 = window.h3.cellToBoundary(cell); } catch (错) { continue; }
+      const 屏 = [];
+      let 可 = true, 上 = null;
+      for (const [lat, lon] of 边) {
+        if (!地形经纬可见(lon, lat)) { 可 = false; break; }
+        const s = 地形经纬到屏([lon, lat]);
+        if (!s) { 可 = false; break; }
+        if (上 && !球 && Math.abs(s[0] - 上[0]) > 半周) { 可 = false; break; }
+        屏.push(s); 上 = s;
+      }
+      if (!可 || 屏.length < 3) continue;
+      if (!球 && Math.abs(屏[0][0] - 上[0]) > 半周) continue;
+      const 带 = 带们[k] == null ? 5 : 带们[k];
+      let 路径 = 带路径.get(带);
+      if (!路径) { 路径 = new Path2D(); 带路径.set(带, 路径); }
+      路径.moveTo(屏[0][0], 屏[0][1]);
+      for (let i = 1; i < 屏.length; i++) 路径.lineTo(屏[i][0], 屏[i][1]);
+      路径.closePath();
+      格数++;
+    }
+    const 位图 = document.createElement('canvas');
+    位图.width = 地形画布.width;
+    位图.height = 地形画布.height;
+    const 位上 = 位图.getContext('2d');
+    if (位上) {
+      位上.setTransform(dpr, 0, 0, dpr, 0, 0);
+      位上.globalAlpha = 0.9;
+      for (const [带, 路径] of 带路径) {
+        位上.fillStyle = 阶段2色带[带] ? 阶段2色带[带].色 : '#e8e1d4';
+        位上.fill(路径);
+      }
+    }
+    阶段2预览缓存 = { 键, 位图, 格数, 耗时: +(performance.now() - 起).toFixed(1) };
+  }
+
+  function 排阶段2预览重建() {
+    const 键 = 阶段2预览键();
+    if (阶段2预览计时 && 阶段2预览待键 === 键) return;
+    if (阶段2预览计时) clearTimeout(阶段2预览计时);
+    阶段2预览待键 = 键;
+    阶段2预览计时 = setTimeout(() => {
+      阶段2预览计时 = 0; 阶段2预览待键 = '';
+      if (!地形模式 || !阶段2预览开 || !阶段2结果) return;
+      阶段2重建预览();
+      if (地形模式) 画地形();
+    }, 80);
+  }
+
+  function 地形画阶段2预览层(目标) {
+    if (!阶段2预览开 || !阶段2结果) return;
+    const 键 = 阶段2预览键();
+    if (阶段2预览缓存.键 !== 键) 排阶段2预览重建();
+    if (!阶段2预览缓存.位图) return;
+    const [宽, 高] = 尺寸();
+    目标.drawImage(阶段2预览缓存.位图, 0, 0, 宽, 高);
+  }
+
+  function 阶段2摘要(结果 = 阶段2结果) {
+    if (!结果) return null;
+    return {
+      序号: 结果.序号, 时间: 结果.时间, 耗时: 结果.耗时,
+      板块数: 结果.板块数, 核心板数: 结果.核心板数, 线侧板数: 结果.线侧板数, 自动板块数: 结果.自动板块数,
+      板块们: (结果.板块们 || []).map((x) => ({
+        ...x, 来源: Array.isArray(x.来源) ? x.来源.slice() : [],
+        欧拉极: Array.isArray(x.欧拉极) ? x.欧拉极.slice() : null,
+      })),
+      线约束: { ...(结果.线约束 || {}) },
+      边界边数: 结果.边界边数, 最大相对速度: 结果.最大相对速度,
+      边界类型统计: { ...(结果.边界类型统计 || {}) },
+      升降范围: Array.isArray(结果.升降范围) ? 结果.升降范围.slice() : null,
+      粗模格数: 结果.粗模格数,
+      线引导格数: 结果.线引导格数, 线在核心内格数: 结果.线在核心内格数,
+      约束统计: { ...(结果.约束统计 || {}) },
+      分项耗时: 结果.分项耗时 ? { ...结果.分项耗时 } : null,
+      报告数: 阶段真实冲突数(结果),
+      冲突们: (结果.冲突们 || []).map((x) => ({ ...x })),
+    };
+  }
+
+  function 阶段3摘要(结果 = 阶段3结果) {
+    if (!结果) return null;
+    return {
+      序号: 结果.序号, 时间: 结果.时间, 耗时: 结果.耗时,
+      格数: 结果.格数, 格层: 结果.格层,
+      实际高程范围: Array.isArray(结果.实际高程范围) ? 结果.实际高程范围.slice() : null,
+      陆地范围: Array.isArray(结果.陆地范围) ? 结果.陆地范围.slice() : null,
+      海洋范围: Array.isArray(结果.海洋范围) ? 结果.海洋范围.slice() : null,
+      冰盖范围: Array.isArray(结果.冰盖范围) ? 结果.冰盖范围.slice() : null,
+      高程预览格数: 结果.高程预览格数,
+      陆地起伏度: 结果.陆地起伏度,
+      水文: { ...(结果.水文 || {}) },
+      冰盖: { ...(结果.冰盖 || {}) },
+      预览贴图: Array.isArray(结果.预览贴图) ? 结果.预览贴图.slice() : null,
+      目标偏差: { ...(结果.目标偏差 || {}) },
+      软约束: { ...(结果.软约束 || {}) },
+      分项耗时: 结果.分项耗时 ? { ...结果.分项耗时 } : null,
+      报告数: 阶段真实冲突数(结果),
+      冲突们: (结果.冲突们 || []).map((x) => ({ ...x })),
+    };
+  }
+
+  /* ── 阶段 3 实际高程预览（res4 高程色带位图） ── */
+
+  function 阶段3清除预览缓存() {
+    if (阶段3预览计时) { clearTimeout(阶段3预览计时); 阶段3预览计时 = 0; 阶段3预览待键 = ''; }
+    阶段3预览缓存 = { 键: '', 位图: null, 格数: 0 };
+  }
+
+  function 阶段3预览键() {
+    if (!阶段3结果) return '';
+    return 阶段3结果.序号 + '|' + 阶段3结果.时间;
+  }
+
+  function 阶段GL按投影画当前贴图() {
+    if (!window.地形预览 || !地形预览.可用()) return;
+    const [宽, 高] = 尺寸();
+    if (投影项.球) {
+      const M = 球矩阵();
+      const 列 = new Float32Array([
+        M[0][0], M[1][0], M[2][0],
+        M[0][1], M[1][1], M[2][1],
+        M[0][2], M[1][2], M[2][2],
+      ]);
+      地形预览.画球(列, 球基准() * 视图.倍率, 宽 / 2, 高 / 2, 宽, 高, 视图.转角 || 0);
+    } else {
+      const 投影函数 = (lon, lat) => 投影([lon, lat]);
+      地形预览.画平(投影函数, 宽, 高);
+    }
+  }
+
+  function 阶段2上传贴图(r) {
+    if (!r || !window.地形预览 || !地形预览.可用()) return false;
+    const ok = 地形预览.设图(r.粗模贴图宽, r.粗模贴图高, r.粗模贴图数据);
+    if (ok) 阶段2预览缓存 = { 键: 阶段2预览键(), 位图: true, 格数: r.粗模格数 || 0 };
+    return ok;
+  }
+
+  function 阶段3上传贴图(r) {
+    if (!r || !window.地形预览 || !地形预览.可用()) return false;
+    const ok = 地形预览.设图(r.贴图宽, r.贴图高, r.贴图数据);
+    if (ok) 阶段3预览缓存 = { 键: 阶段3预览键(), 位图: true, 格数: r.高程预览格数 || 0 };
+    return ok;
+  }
+
+  function 阶段2绘制GL() {
+    if (!地形模式 || !阶段2预览开 || !阶段2结果) { if (window.地形预览) 地形预览.隐藏(); return; }
+    if (!window.地形预览 || !地形预览.可用()) return;
+    if (!阶段2预览缓存.位图) 阶段2上传贴图(阶段2结果);
+    阶段GL按投影画当前贴图();
+  }
+
+  function 阶段3绘制GL() {
+    if (!地形模式 || !阶段3预览开 || !阶段3结果) { if (window.地形预览) 地形预览.隐藏(); return; }
+    if (!window.地形预览 || !地形预览.可用()) return;
+    if (!阶段3预览缓存.位图) 阶段3上传贴图(阶段3结果);
+    阶段GL按投影画当前贴图();
+  }
+
+  function 阶段预览绘制GL() {
+    if (!window.地形预览 || !地形预览.可用()) return;
+    if (阶段3预览开) 阶段3绘制GL();
+    else if (阶段2预览开) 阶段2绘制GL();
+    else 地形预览.隐藏();
+  }
+
+  /* ── 预览工具条与报告面板 ── */
+
+  function 阶段当前结果() {
+    if (阶段3预览开 && 阶段3结果) return 阶段3结果;
+    if (阶段2预览开 && 阶段2结果) return 阶段2结果;
+    if (阶段1预览开 && 阶段1结果) return 阶段1结果;
+    return 阶段3结果 || 阶段2结果 || 阶段1结果;
+  }
+
+  // 报告面板只列真正需要处理的冲突/错误；构建原理/软约束说明等常规信息不展示
+  function 阶段真实冲突们(结果) {
+    const 列 = 结果 && Array.isArray(结果.冲突们) ? 结果.冲突们 : [];
+    return 列.filter((项) => 项 && (项.级 === '冲突' || 项.级 === '错误'));
+  }
+  function 阶段真实冲突数(结果) { return 阶段真实冲突们(结果).length; }
+
+  function 阶段1更新界面() {
+    if (!阶段1工具) return;
+    if (!地形模式) {
+      阶段1工具.hidden = true;
+      if (阶段1报告面板) 阶段1报告面板.hidden = true;
+      return;
+    }
+    阶段1工具.hidden = false;
+    if (阶段1预览钮) {
+      阶段1预览钮.textContent = 阶段1预览开 ? '关闭预览' : '预览目标高程';
+      阶段1预览钮.disabled = 阶段1计算中;
+    }
+    if (阶段2运动钮) {
+      阶段2运动钮.textContent = 阶段2预览开 ? '关闭预览' : '预览板块运动';
+      阶段2运动钮.disabled = 阶段1计算中;
+    }
+    if (阶段3高程钮) {
+      阶段3高程钮.textContent = 阶段3预览开 ? '关闭预览' : '预览实际高程';
+      阶段3高程钮.disabled = 阶段1计算中;
+    }
+    if (阶段1状态) {
+      let 文 = 阶段1状态文;
+      if (阶段1计算中) 文 = '计算中…';
+      else if (阶段3预览开 && 阶段3结果) {
+        const n = 阶段真实冲突数(阶段3结果);
+        const 范 = Array.isArray(阶段3结果.实际高程范围) ? (Math.round(阶段3结果.实际高程范围[0]) + '~' + Math.round(阶段3结果.实际高程范围[1]) + 'm') : '—';
+        文 = '实际高程 ' + 范 + ' · 报告 ' + n;
+      } else if (阶段2预览开 && 阶段2结果) {
+        const n = 阶段真实冲突数(阶段2结果);
+        const 范 = Array.isArray(阶段2结果.升降范围) ? (Math.round(阶段2结果.升降范围[0]) + '~' + Math.round(阶段2结果.升降范围[1]) + 'm') : '—';
+        文 = '板块 ' + 阶段2结果.板块数 + ' · 升降 ' + 范 + ' · 报告 ' + n;
+      } else if (阶段3结果) {
+        const n = 阶段真实冲突数(阶段3结果);
+        const 范 = Array.isArray(阶段3结果.实际高程范围) ? (Math.round(阶段3结果.实际高程范围[0]) + '~' + Math.round(阶段3结果.实际高程范围[1]) + 'm') : '—';
+        文 = '实际高程 ' + 范 + ' · 报告 ' + n;
+      } else if (阶段2结果) {
+        const n = 阶段真实冲突数(阶段2结果);
+        const 范 = Array.isArray(阶段2结果.升降范围) ? (Math.round(阶段2结果.升降范围[0]) + '~' + Math.round(阶段2结果.升降范围[1]) + 'm') : '—';
+        文 = '板块 ' + 阶段2结果.板块数 + ' · 升降 ' + 范 + ' · 报告 ' + n;
+      } else if (阶段1结果) {
+        文 = '目标格 ' + 阶段1结果.目标格数 + ' · 报告 ' + 阶段真实冲突数(阶段1结果);
+      }
+      阶段1状态.textContent = 文;
+    }
+    if (阶段1报告钮) {
+      const 活 = 阶段当前结果();
+      const n = 阶段真实冲突数(活);
+      阶段1报告钮.hidden = !n;
+      阶段1报告钮.textContent = '报告 ' + n;
+    }
+  }
+
+  function 阶段1刷新报告面板() {
+    if (!阶段1报告列表) return;
+    阶段1报告列表.textContent = '';
+    const 活 = 阶段当前结果();
+    const 项们 = 阶段真实冲突们(活);
+    if (!项们.length) {
+      const d = document.createElement('div');
+      d.className = '地形冲突项 提示';
+      d.textContent = '没有冲突或错误。';
+      阶段1报告列表.appendChild(d);
+      return;
+    }
+    for (const 项 of 项们) {
+      const d = document.createElement('div');
+      d.className = '地形冲突项 ' + (项.级 === '冲突' ? '冲突' : '提示');
+      d.textContent = 项.文;
+      阶段1报告列表.appendChild(d);
+    }
+  }
+
+  function 阶段1失效(提示文 = '') {
+    if (阶段1计算中) return;
+    const 曾有 = !!(阶段1结果 || 阶段1预览开 || 阶段2结果 || 阶段2预览开 || 阶段3结果 || 阶段3预览开);
+    阶段1结果 = null;
+    阶段1预览开 = false;
+    阶段1清除预览缓存();
+    阶段2结果 = null;
+    阶段2预览开 = false;
+    阶段2清除预览缓存();
+    阶段3结果 = null;
+    阶段3预览开 = false;
+    阶段3清除预览缓存();
+    if (阶段1报告面板) 阶段1报告面板.hidden = true;
+    阶段1状态文 = 曾有 ? (提示文 || '') : '';
+    阶段1更新界面();
+    if (曾有 && 地形模式) 画地形();
+  }
+
+  function 阶段1应用结果(r) {
+    if (!地形模式) {
+      阶段1预览开 = false;
+      阶段2预览开 = false;
+      阶段3预览开 = false;
+      阶段1状态文 = '';
+      阶段1更新界面();
+      return;
+    }
+    阶段2预览开 = false;
+    阶段3预览开 = false;
+    if (window.地形预览) 地形预览.隐藏();
+    阶段1预览开 = true;
+    阶段1清除预览缓存();
+    阶段1重建预览();
+    if (阶段1报告面板) {
+      const n = 阶段真实冲突数(r);
+      阶段1刷新报告面板();
+      阶段1报告面板.hidden = n === 0;
+    }
+    阶段1更新界面();
+    排画地形();
+  }
+
+  function 阶段2应用结果(r) {
+    if (!地形模式) {
+      阶段1预览开 = false;
+      阶段2预览开 = false;
+      阶段3预览开 = false;
+      阶段1状态文 = '';
+      阶段1更新界面();
+      return;
+    }
+    阶段1预览开 = false;
+    阶段1清除预览缓存();
+    阶段3预览开 = false;
+    阶段3清除预览缓存();
+    if (window.地形预览) 地形预览.隐藏();
+    阶段2预览开 = true;
+    阶段2清除预览缓存();
+    if (window.地形预览 && 地形预览.可用()) 阶段2上传贴图(r);
+    else 阶段2重建预览();
+    if (阶段1报告面板) {
+      const n = 阶段真实冲突数(r);
+      阶段1刷新报告面板();
+      阶段1报告面板.hidden = n === 0;
+    }
+    阶段1更新界面();
+    排画地形();
+  }
+
+  function 阶段3应用结果(r) {
+    if (!地形模式) {
+      阶段1预览开 = false;
+      阶段2预览开 = false;
+      阶段3预览开 = false;
+      阶段1状态文 = '';
+      阶段1更新界面();
+      return;
+    }
+    阶段1预览开 = false;
+    阶段1清除预览缓存();
+    阶段2预览开 = false;
+    阶段2清除预览缓存();
+    阶段3预览开 = true;
+    阶段3清除预览缓存();
+    阶段3上传贴图(r);
+    if (阶段1报告面板) {
+      const n = 阶段真实冲突数(r);
+      阶段1刷新报告面板();
+      阶段1报告面板.hidden = n === 0;
+    }
+    阶段1更新界面();
+    排画地形();
+  }
+
+  function 阶段1切换预览() {
+    if (阶段1计算中) return;
+    if (阶段1预览开) {
+      阶段1预览开 = false;
+      阶段1清除预览缓存();
+      if (阶段1报告面板) 阶段1报告面板.hidden = true;
+      阶段1更新界面();
+      if (地形模式) 画地形();
+      return;
+    }
+    阶段2预览开 = false;
+    阶段2清除预览缓存();
+    阶段3预览开 = false;
+    阶段3清除预览缓存();
+    if (阶段1结果) {
+      阶段1预览开 = true;
+      阶段1清除预览缓存();
+      阶段1重建预览();
+      if (阶段1报告面板) {
+        阶段1刷新报告面板();
+        阶段1报告面板.hidden = 阶段真实冲突数(阶段1结果) === 0;
+      }
+      阶段1更新界面();
+      if (地形模式) 画地形();
+      return;
+    }
+    阶段1执行().catch(() => {});
+  }
+
+  function 阶段2切换预览() {
+    if (阶段1计算中) return;
+    if (阶段2预览开) {
+      阶段2预览开 = false;
+      阶段2清除预览缓存();
+      if (阶段1报告面板) 阶段1报告面板.hidden = true;
+      阶段1更新界面();
+      if (地形模式) 画地形();
+      return;
+    }
+    阶段1预览开 = false;
+    阶段1清除预览缓存();
+    阶段3预览开 = false;
+    阶段3清除预览缓存();
+    if (阶段2结果) {
+      阶段2预览开 = true;
+      阶段2清除预览缓存();
+      if (window.地形预览 && 地形预览.可用()) 阶段2上传贴图(阶段2结果);
+      else 阶段2重建预览();
+      if (阶段1报告面板) {
+        阶段1刷新报告面板();
+        阶段1报告面板.hidden = 阶段真实冲突数(阶段2结果) === 0;
+      }
+      阶段1更新界面();
+      if (地形模式) 画地形();
+      return;
+    }
+    阶段2执行().catch(() => {});
+  }
+
+  function 阶段3切换预览() {
+    if (阶段1计算中) return;
+    if (阶段3预览开) {
+      阶段3预览开 = false;
+      阶段3清除预览缓存();
+      if (window.地形预览) 地形预览.隐藏();
+      if (阶段1报告面板) 阶段1报告面板.hidden = true;
+      阶段1更新界面();
+      if (地形模式) 画地形();
+      return;
+    }
+    阶段1预览开 = false;
+    阶段1清除预览缓存();
+    阶段2预览开 = false;
+    阶段2清除预览缓存();
+    if (阶段3结果) {
+      阶段3预览开 = true;
+      阶段3清除预览缓存();
+      阶段3上传贴图(阶段3结果);
+      if (阶段1报告面板) {
+        阶段1刷新报告面板();
+        阶段1报告面板.hidden = 阶段真实冲突数(阶段3结果) === 0;
+      }
+      阶段1更新界面();
+      if (地形模式) 画地形();
+      return;
+    }
+    阶段3执行().catch(() => {});
+  }
+
+  if (阶段2运动钮) 阶段2运动钮.addEventListener('click', () => 阶段2切换预览());
+  if (阶段3高程钮) 阶段3高程钮.addEventListener('click', () => 阶段3切换预览());
+  if (阶段1报告钮) 阶段1报告钮.addEventListener('click', () => {
+    if (!阶段1报告面板) return;
+    if (阶段1报告面板.hidden) { 阶段1刷新报告面板(); 阶段1报告面板.hidden = false; }
+    else 阶段1报告面板.hidden = true;
+  });
+  if (阶段1报告关) 阶段1报告关.addEventListener('click', () => { if (阶段1报告面板) 阶段1报告面板.hidden = true; });
+  if (阶段1进度取消钮) 阶段1进度取消钮.addEventListener('click', () => 阶段1取消计算());
+  if (阶段1进度完成钮) 阶段1进度完成钮.addEventListener('click', () => {
+    if (阶段1进度遮罩) 阶段1进度遮罩.hidden = true;
+  });
 
   function 地形导出() {
+    const 出口项 = (项) => ({
+      点: 项.点.map((p) => [p[0], p[1]]),
+      高: 项.点.map((_, i) => (Array.isArray(项.高) && 项.高[i] !== null && 项.高[i] !== undefined && isFinite(Number(项.高[i]))) ? 地形高度钳制(Number(项.高[i])) : null),
+    });
     return {
-      高程: [...地形高程.entries()],
-      不透明度: 地形填充不透明度,
+      版本: 3,
+      约束: {
+        线: 地形约束.线.map(出口项),
+        面: 地形约束.面.map(出口项),
+      },
     };
   }
 
   function 地形导入(数据) {
-    地形高程 = new Map();
-    地形填充不透明度 = 1;
-    地形数据变了();
-    if (!数据 || typeof 数据 !== 'object') return;
-    const 值 = Number(数据.不透明度);
-    if (isFinite(值)) 地形填充不透明度 = Math.max(0, Math.min(1, 值));
-    if (Array.isArray(数据.高程)) {
-      for (const 项 of 数据.高程) {
-        if (!Array.isArray(项) || typeof 项[0] !== 'string') continue;
-        const 高 = Number(项[1]);
-        if (isFinite(高)) 地形高程.set(项[0], 高);
+    const 新 = { 线: [], 面: [] };
+    const 源 = 数据 && 数据.约束 && typeof 数据.约束 === 'object' ? 数据.约束 : null;
+    const 收 = (列, 目标, 最少) => {
+      if (!Array.isArray(列)) return;
+      for (const 项 of 列) {
+        const 原点们 = 项 && Array.isArray(项.点) ? 项.点 : null;
+        if (!原点们 || 原点们.length < 最少) continue;
+        const 点们 = [], 高们 = [];
+        const 源高 = Array.isArray(项.高) ? 项.高 : null;
+        let 好 = true;
+        for (let i = 0; i < 原点们.length; i++) {
+          const p = 原点们[i];
+          if (!Array.isArray(p)) { 好 = false; break; }
+          const 经 = Number(p[0]), 纬 = Number(p[1]);
+          if (!isFinite(经) || !isFinite(纬) || Math.abs(纬) > 90) { 好 = false; break; }
+          点们.push([K.规范经度(经), 纬]);
+          const h = 源高 ? 源高[i] : null;
+          if (h !== null && h !== undefined && isFinite(Number(h))) 高们.push(地形高度钳制(Number(h)));
+          else 高们.push(null);
+        }
+        if (好) 目标.push({ 点: 点们, 高: 高们 });
       }
+    };
+    if (源) { 收(源.线, 新.线, 2); 收(源.面, 新.面, 3); }
+    const 变了 = JSON.stringify(新) !== JSON.stringify(地形约束);
+    地形约束 = 新;
+    if (变了) {
+      地形版本++;
+      地形草稿 = null;
+      地形悬停点 = null;
+      地形隐藏高度弹窗();
+      if (地形模式) { 地形历史重置(); 阶段1失效('约束已变更，请重新预览'); 地形更新顶栏(); 排画地形(); }
     }
   }
 
-  function 地形图层区() {
-    const 组 = document.createElement('div');
-    组.className = '地形组';
-    组.textContent = '地形';
-    const 行 = document.createElement('div');
-    行.className = '地形层行' + (选中地形层 ? ' 选中' : '');
-    行.setAttribute('role', 'option');
-    行.setAttribute('aria-selected', 选中地形层 ? 'true' : 'false');
-    const 名 = document.createElement('span');
-    名.className = '地形层名';
-    名.textContent = '分层设色';
-    行.append(名);
-    行.addEventListener('click', () => {
-      选中地形层 = true;
-      选中层 = null;
-      选中底图 = false;
-      选中底图项 = null;
-      选中组 = null;
-      多选 = new Set();
-      多选锚 = null;
-      刷图层列表();
-      画();
-    });
-    return [组, 行];
-  }
-
   function 地形切换() {
+    if (阶段1计算中) return;   // 计算进度窗打开期间不切换模式
     if (!地形可用()) {
       错误提示('H3 网格库没有载入');
       return;
     }
-    地形模式 = !地形模式;
-    if (地形模式) {
-      面拖拽 = null; 线套索 = null; 选择按下 = null;
+    地形结束所有交互();
+    if (!地形模式) {
+      面拖拽 = null; 线套索 = null; 选择按下 = null; 拖拽 = null;
       清套索覆盖();
-      地形显示全部边界 = false;
+      // 自动地形模式只看灰度底图和约束；普通图层保持原样，只把选中框/上色高亮收起来。
+      设选中态(false, false);
+      高亮链 = null; 高亮层 = null;
+      清面遮罩(false);
+      清线遮罩(false);
+      地形模式 = true;
+      地形工具 = '无';
+      地形草稿 = null;
       地形悬停格 = null;
+      地形指针 = null;
+      地形指针屏 = null;
+      地形悬停点 = null;
+      地形点拖拽 = null;
+      地形高度拖拽 = null;
+      地形隐藏高度弹窗();
+      地形显示全部网格 = false;
+      地形临时提示 = '';
+      地形历史重置();
+      阶段1失效('');
       舞台.classList.add('地形模式');
       if (顶栏) 顶栏.classList.add('地形模式');
+      更新光标();
+      地形更新顶栏();
+      阶段1更新界面();
       画();
-      画地形();
     } else {
-      地形显示全部边界 = false;
+      地形模式 = false;
+      地形工具 = '无';
+      地形草稿 = null;
       地形悬停格 = null;
-      地形悬停值 = null;
-      if (地形高度) 地形高度.hidden = true;
+      地形指针 = null;
+      地形指针屏 = null;
+      地形悬停点 = null;
+      地形擦除 = null;
+      地形点拖拽 = null;
+      地形高度拖拽 = null;
+      地形隐藏高度弹窗();
+      地形历史栈 = [];
+      地形历史位 = -1;
+      地形显示全部网格 = false;
+      拖拽 = null;
+      地形临时提示 = '';
+      if (地形提示计时) { clearTimeout(地形提示计时); 地形提示计时 = 0; }
+      if (地形网格计时) { clearTimeout(地形网格计时); 地形网格计时 = 0; 地形网格待键 = ''; }
+      if (地形画待) { cancelAnimationFrame(地形画待); 地形画待 = 0; }
       舞台.classList.remove('地形模式');
       if (顶栏) 顶栏.classList.remove('地形模式');
       if (地形上) {
         const [宽, 高] = 尺寸();
+        地形上.save();
+        地形上.setTransform(dpr, 0, 0, dpr, 0, 0);
         地形上.clearRect(0, 0, 宽, 高);
+        地形上.restore();
       }
-      地形清悬停();
-      if (window.地形填充GL && window.地形填充GL.设可见) window.地形填充GL.设可见(false);
-      if (地形提示) 地形提示.hidden = true;
+      if (地形提示) { 地形提示.hidden = true; 地形提示.textContent = ''; 地形提示.title = ''; }
+      if (window.地形预览) 地形预览.隐藏();
+      if (地形交互上) {
+        const [宽, 高] = 尺寸();
+        地形交互上.setTransform(dpr, 0, 0, dpr, 0, 0);
+        地形交互上.clearRect(0, 0, 宽, 高);
+      }
+      阶段1失效('');
+      阶段1更新界面();
+      更新光标();
       画();
     }
   }
@@ -4534,7 +6215,17 @@
   }
 
   // 纯函数：只读状态，不做命中/重建。真正的命中由 执行悬停 在后台算好。
+  function 地形光标值() {
+    if (地形点拖拽) return 'grabbing';
+    if (地形高度拖拽) return 'ns-resize';
+    if (拖拽) return 'grabbing';
+    if (空格按下) return 'grab';
+    if (地形工具 === '无') return 地形悬停点 ? 'move' : 'grab';
+    return 'crosshair';
+  }
+
   function 取光标(px, py, 按Shift) {
+    if (地形模式) return 地形光标值();
     if (工具 === '面' && 面拖拽) return 'crosshair';
     const 基础 = 工具基础光标(工具);
     if (基础) return 基础;
@@ -4561,6 +6252,10 @@
 
   function 更新光标() {
     if (!画布) return;
+    if (地形模式) {
+      设光标(地形光标值());
+      return;
+    }
     if (!上次指针) { 设光标(工具基础光标(工具) || 'grab'); return; }
     设光标(取光标(上次指针[0], 上次指针[1], 上次Shift));
   }
@@ -5029,7 +6724,12 @@
   });
 
   画布.addEventListener('contextmenu', (e) => {
-    if (地形模式) { e.preventDefault(); return; }
+    if (地形模式) {
+      e.preventDefault();
+      // 第 0 步框架：右键结束当前折线/多边形草稿；后续步骤再接管为顶点高程编辑。
+      if (地形工具 !== '无' && 地形草稿) 地形完成草稿();
+      return;
+    }
     if (工具 === '测距') {
       e.preventDefault();
       清测距();
@@ -5090,24 +6790,59 @@
     // 命中返回层 id：点到哪层就切到哪层（和 GIMP 一样，点画布=选中那一层）
     // 鼠标中键是「只看不动」：按住中键拖 = 平移视角，绝不去碰对象
     const 中键 = e.button === 1;
-    if (地形模式 && e.button === 2) {
-      e.preventDefault();
-      地形画笔开始(px, py, -1, e);
+    if (e.button === 2) {
+      // 空闲地形模式：右键按住顶点 = 拖动高程；Ctrl+右键删除该点；Shift+右键不再绑定（避免浏览器菜单冲突）。
+      if (地形模式 && 地形工具 === '无') {
+        const 中 = 地形找控制点(px, py);
+        if (中) {
+          地形悬停点 = 中;
+          e.preventDefault();
+          if (e.shiftKey) return;
+          if (e.ctrlKey || e.metaKey) {
+            地形删除点(中, px, py);
+            return;
+          }
+          地形开始高度拖拽(px, py, e);
+          return;
+        }
+      }
       return;
     }
-    if (e.button === 2) return;   // 右键不参与拖拽，交给 contextmenu
     if (中键) e.preventDefault();
     if (地形模式) {
-      // 地形模式：空格/中键拖视角，左键升一级，右键降一级；不再编辑普通图层。
+      // 地形模式：空格/中键拖视角；L/F 工具下左键加点；空闲时左键按住所吸附的折线顶点拖动。
       if (中键 || 空格按下) {
         if (投影项.球) {
           拖拽 = { 型: '球', 起: [px, py], 起四元数: 球四元数.slice(), 起向量: 屏幕球向量(px, py) };
         } else {
           拖拽 = { 型: '平', 起: [px, py], 末: [px, py], 偏移: { x: 偏移.x, y: 偏移.y } };
         }
+        更新光标();
         try { 画布.setPointerCapture(e.pointerId); } catch (错) { /* 合成事件 */ }
-      } else if (e.button === 0) {
-        地形画笔开始(px, py, 1, e);
+      } else if (e.button === 0 && 地形工具 === '无') {
+        const 中 = 地形找控制点(px, py);
+        if (中) {
+          地形悬停点 = 中;
+          e.preventDefault();
+          // Shift+左键：取消该点手动高度；Ctrl+左键：在两侧相邻曲线段中点各插入一个未设高度新点。
+          if (e.shiftKey) {
+            地形取消点高度(中);
+            更新地形悬停(px, py);
+            更新光标();
+            return;
+          }
+          if (e.ctrlKey || e.metaKey) {
+            地形插入邻段中点(中, px, py);
+            return;
+          }
+          地形开始点拖拽(px, py, e);
+          return;
+        }
+        更新地形悬停(px, py);
+      } else if (e.button === 0 && 地形工具 === '擦') {
+        地形擦除开始(px, py, e);
+      } else if (e.button === 0 && 地形工具 !== '无') {
+        地形添点(px, py);
       } else {
         更新地形悬停(px, py);
       }
@@ -5398,20 +7133,37 @@
     上次指针 = [px, py]; 上次Shift = e.shiftKey;
     更新光标();
     if (地形模式) {
-      if (地形画笔) {
-        if (!(e.buttons & 3)) {
-          地形画笔结束();
+      if (地形高度拖拽) {
+        if (!(e.buttons & 2)) {
+          地形结束高度拖拽(px, py);
+          return;
+        }
+        地形高度拖到(px, py);
+        return;
+      }
+      if (地形点拖拽) {
+        if (!(e.buttons & 1)) {
+          地形结束点拖拽(px, py);
+          return;
+        }
+        地形点拖到(px, py);
+        return;
+      }
+      if (地形擦除) {
+        if (!(e.buttons & 1)) {
+          地形擦除结束();
           更新地形悬停(px, py);
           return;
         }
+        // 指针跳得快时按合并事件补擦中间位置，避免掠过的顶点漏擦。
         const 原始事件们 = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
         const 事件们 = 原始事件们.length ? 原始事件们 : [e];
         for (const ev of 事件们) {
           let cx = px, cy = py;
           try { [cx, cy] = 取坐标(ev); } catch (错) { /* 合成事件 */ }
-          地形画笔移动(cx, cy);
+          地形擦除拖动(cx, cy);
         }
-        更新地形悬停(px, py);
+        if (px !== 地形指针屏?.[0] || py !== 地形指针屏?.[1]) 地形擦除拖动(px, py);
         return;
       }
       // 与正常模式一致：按住空格后直接移动鼠标就进入视角拖动，不必再点左键。
@@ -5682,13 +7434,12 @@
   }
 
   画布.addEventListener('pointerup', (e) => {
-    if (地形画笔) {
-      try {
-        const [px, py] = 取坐标(e);
-        地形画笔移动(px, py);
-        更新地形悬停(px, py);
-      } catch (错) { /* 合成 pointerup 可能没有坐标 */ }
-      地形画笔结束();
+    if (地形模式 && (地形高度拖拽 || 地形点拖拽 || 地形擦除)) {
+      let cx = null, cy = null;
+      try { [cx, cy] = 取坐标(e); } catch (错) { /* 合成 pointerup 可能没有坐标 */ }
+      if (地形高度拖拽) 地形结束高度拖拽(cx, cy);
+      else if (地形点拖拽) 地形结束点拖拽(cx, cy);
+      else 地形擦除结束();
       return;
     }
     if (选择按下) {
@@ -5778,11 +7529,21 @@
     }
     拖拽 = null;
     更新光标();
+    if (地形模式) {
+      try {
+        const [px, py] = 取坐标(e);
+        更新地形悬停(px, py);
+      } catch (错) { /* 合成 pointerup 可能没有坐标 */ }
+      排画地形();
+    }
     if (工具 === '选择' && 上次指针) 排悬停(上次指针[0], 上次指针[1], 上次Shift);
   });
   画布.addEventListener('pointercancel', () => {
-    if (地形画笔) 地形画笔结束();
     清排擦(); 擦按下 = false; 擦需收紧 = false; 擦屏缓存 = new WeakMap(); 擦路径 = []; 拖拽 = null;
+    if (地形点拖拽) 地形结束点拖拽();
+    if (地形高度拖拽) 地形结束高度拖拽();
+    if (地形擦除) 地形擦除结束();
+    if (地形模式) 更新光标();
     let 有套索 = false;
     if (面拖拽) { 面拖拽 = null; 清套索覆盖(); 有套索 = true; }
     if (线套索) { 线套索 = null; 清套索覆盖(); 有套索 = true; }
@@ -5793,7 +7554,17 @@
   画布.addEventListener('pointerleave', () => {
     绘指针 = null; 绘制悬停 = null;
     上次指针 = null;
-    if (地形模式) { 地形悬停格 = null; 地形悬停值 = null; 地形清悬停(); if (地形高度) 地形高度.hidden = true; }
+    if (地形模式) {
+      地形悬停格 = null;
+      地形指针 = null;
+      if (!地形擦除 && !地形点拖拽 && !地形高度拖拽) {
+        地形指针屏 = null;
+        地形悬停点 = null;
+        地形隐藏高度弹窗();
+      }
+      if (地形画待) { cancelAnimationFrame(地形画待); 地形画待 = 0; }
+      画地形();
+    }
     if (重置悬停()) 画();
     if (工具 === '擦除') { 清排擦(); 擦按下 = false; 擦除指针 = null; 擦路径 = []; 画(); }
   if (工具 === '绘制') 画();
@@ -6163,7 +7934,6 @@
 
   // 保多选=true 只给 切多选 用：Ctrl 加选/减选时不能把多选集合冲成一层。
   function 设当前层内部(id, 保多选 = false, 请求心 = true) {
-    选中地形层 = false;
     选中组 = null;
     const 层 = 图层表.find((x) => x.id === id) || null;
     if (层) 选中底图 = false;
@@ -8328,7 +10098,6 @@
 
   // 当前被选中来调属性的那一层：普通图层或底图
   function 当前目标() {
-    if (选中地形层) return null;
     if (选中组) return 有效组(选中组);
     if (选中底图) return 底图层;
     return 选中层;
@@ -8428,7 +10197,6 @@
   function 设当前组(id) {
     const 组 = 有效组(id);
     if (!组) { 选中组 = null; 刷图层列表(); 画(); return; }
-    选中地形层 = false;
     选中底图 = false; 选中底图项 = null;
     选中组 = 组.id;
     选中层 = null; 模型 = null; 参数 = 默认摆位();
@@ -9044,10 +10812,6 @@
       造行(l, false);
     }
 
-    // 地形类别在普通图层和底图之间，独立于普通图层组。
-    const [地形组, 地形行] = 地形图层区();
-    层列表.append(地形组, 地形行);
-
     // 底图永远在最底下，不参与普通图层分组
     if (window.底图 && window.底图.项列表) {
       const 项们 = window.底图.项列表();
@@ -9071,13 +10835,13 @@
       层列表.append(空);
     }
 
-    // 同步底部两个滑块；地形层的透明度走同一根不透明度滑杆，明度对它无效。
+    // 同步底部两个滑块：只对普通图层、分组和底图生效。
     const 目标 = 当前目标();
-    const 透明百 = 选中地形层 ? Math.round(地形填充不透明度 * 100) : (目标 ? Math.round(目标.透明 * 100) : 100);
-    const 明度百 = 选中地形层 ? 100 : (目标 ? Math.round(目标.明度 * 100) : 100);
-    if (透视滑) { 透视滑.value = String(透明百); 透视滑.disabled = !目标 && !选中地形层; }
+    const 透明百 = 目标 ? Math.round(目标.透明 * 100) : 100;
+    const 明度百 = 目标 ? Math.round(目标.明度 * 100) : 100;
+    if (透视滑) { 透视滑.value = String(透明百); 透视滑.disabled = !目标; }
     if (透视值) 透视值.textContent = 透明百 + '%';
-    if (明度滑) { 明度滑.value = String(明度百); 明度滑.disabled = !目标 || 选中地形层; }
+    if (明度滑) { 明度滑.value = String(明度百); 明度滑.disabled = !目标; }
     if (明度值) 明度值.textContent = 明度百 + '%';
 
     if (洋葱皮钮) 洋葱皮钮.setAttribute('aria-pressed', 洋葱皮 ? 'true' : 'false');
@@ -9155,7 +10919,6 @@
     if (!开 && 层搜索开) 开层搜索(false, false);
     图层面板.hidden = !开;
     if (图层钮) 图层钮.setAttribute('aria-expanded', 开 ? 'true' : 'false');
-    // 首次打开时也要把独立的地形类别渲染出来。
     if (开) 刷图层列表();
   }
 
@@ -14251,14 +16014,6 @@
   // 不透明：对当前选中的那一层（底图也算一层）生效
   if (透视滑) 透视滑.addEventListener('input', () => {
     const 值 = Number(透视滑.value) / 100;
-    if (选中地形层 && 多选.size <= 1 && !选中底图 && !选中组) {
-      地形填充不透明度 = 值;
-      if (透视值) 透视值.textContent = 透视滑.value + '%';
-      if (window.地形填充GL && window.地形填充GL.设透明) window.地形填充GL.设透明(值);
-      画地形();
-      保存();
-      return;
-    }
     const 目标们 = (多选.size > 1) ? 图层表.filter((l) => 多选.has(l.id)) : [当前目标()].filter(Boolean);
     const 基们 = (多选.size > 1) ? window.底图.项列表().filter((x) => 多选.has(x.id)) : (选中底图 && 选中底图项 ? window.底图.项列表().filter((x) => x.id === 选中底图项) : []);
     const 组目标 = (选中组 && 多选.size <= 1) ? 有效组(选中组) : null;
@@ -14275,7 +16030,6 @@
 
   // 明度：同一个滑块，底图走着色器、矢量层走颜色换算
   if (明度滑) 明度滑.addEventListener('input', () => {
-    if (选中地形层) return;
     const 值 = Number(明度滑.value) / 100;
     const 目标们 = (多选.size > 1) ? 图层表.filter((l) => 多选.has(l.id)) : [当前目标()].filter(Boolean);
     const 基们 = (多选.size > 1) ? window.底图.项列表().filter((x) => 多选.has(x.id)) : (选中底图 && 选中底图项 ? window.底图.项列表().filter((x) => x.id === 选中底图项) : []);
@@ -14305,22 +16059,39 @@
     if (帮助开着() || 设置开着() || 快捷键录制) return;
     const 焦 = document.activeElement;
     const 输入中 = 焦 && /^(INPUT|TEXTAREA|SELECT)$/.test(焦.tagName);
-    // T 是独立的地形模式开关；K 只在地形模式内切换全部边界。
+    // T 开关自动地形模式；地形模式内复用 L/F/E/K/Q 作为约束工具/网格键，不与普通模式冲突。
     if (!输入中 && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (e.key === 't' || e.key === 'T') {
         e.preventDefault();
         地形切换();
         return;
       }
-      if (地形模式 && (e.key === 'k' || e.key === 'K')) {
-        e.preventDefault();
-        地形切换全部();
-        return;
+      if (地形模式) {
+        const 键 = e.key.toLowerCase();
+        if (键 === 'l') { e.preventDefault(); 地形设工具('线'); return; }
+        if (键 === 'f') { e.preventDefault(); 地形设工具('面'); return; }
+        if (键 === 'e') { e.preventDefault(); 地形设工具('擦'); return; }
+        if (键 === 'k') { e.preventDefault(); 地形切换网格(); return; }
+        if (键 === 'q') { e.preventDefault(); 地形取消工具(); return; }
       }
     }
-    // 地形模式期间屏蔽 q/f/l/r 等绘图工具快捷键与编辑快捷键；
+    // 地形模式：只开放地形专用撤回/重做，屏蔽普通模式的绘图工具快捷键与其它编辑快捷键；
     // 空格/中键的视角拖动由各自的事件处理负责。
-    if (地形模式) return;
+    if (地形模式) {
+      if (匹配快捷键('撤销', e)) {
+        e.preventDefault();
+        if (输入中 && 焦 && 焦.blur) 焦.blur();
+        地形撤销();
+        return;
+      }
+      if (匹配快捷键('重做', e)) {
+        e.preventDefault();
+        if (输入中 && 焦 && 焦.blur) 焦.blur();
+        地形重做();
+        return;
+      }
+      return;
+    }
     // Shift+/（问号）打开帮助；输入框里仍然正常输入问号。
     const 问号 = e.key === '?' || (e.code === 'Slash' && e.shiftKey);
     if (!输入中 && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && 问号) {
@@ -14664,7 +16435,12 @@
         绘制: 绘制态 ? { 链长: 绘制态.链.length, 起: 绘制态.起 ? { 位: 绘制态.起.位, 点: 绘制态.起.点 || null } : null } : null,
         参数: { 经度: 参数.经度, 纬度: 参数.纬度, 角径: 参数.角径, 旋转: 参数.旋转, 弯曲: 参数.弯曲 },
         视图: { 经度: 视图.经度, 纬度: 视图.纬度, 倍率: 视图.倍率 },
-        地形: { 开: 地形模式, 层: 地形层级(), 全部边界: 地形显示全部边界, 悬停格: 地形悬停格 },
+        地形: {
+          开: 地形模式, 层: 地形固定层, 工具: 地形工具,
+          草稿: 地形草稿 ? 地形草稿.点.length : 0,
+          约束线: 地形约束.线.length, 约束面: 地形约束.面.length,
+          悬停格: 地形悬停格,
+        },
         主题: document.documentElement.dataset.theme || 'sepia',
         遮罩色: 取当前遮罩色(),
         套索色: (面拖拽 && 面拖拽.色) || (线套索 && 线套索.色) || null,
@@ -15133,32 +16909,146 @@
   window.__待办 = 待办快照;
   window.__地形 = {
     切换: 地形切换,
-    层级: 地形层级,
+    层级: () => 地形固定层,
+    设工具: 地形设工具,
+    取消工具: 地形取消工具,
     悬停: (x, y) => 更新地形悬停(x, y),
-    全部: 地形切换全部,
-    状态: () => ({ 开: 地形模式, 层: 地形层级(), 全部边界: 地形显示全部边界, 悬停格: 地形悬停格, 空格: 空格按下, 拖拽: 拖拽 ? 拖拽.型 : null, 画笔: !!地形画笔 }),
-    高程: () => [...地形高程.entries()],
-    透明度: () => 地形填充不透明度,
-    填充统计: () => 地形填充统计,
-    预建: () => [...地形GL预建们.entries()].map(([F, st]) => ({
-      F, 块层: st.块层, 块数: st.块.size, 空: st.空.size,
-      完整: !!st.完整, 待建: st.待建 ? st.待建.length : null,
-      索引: st.待建 ? st.待建索引 : null,
-    })),
-    视口格: (层) => {
-      const 起 = performance.now();
-      const 格们 = 地形视口格(层);
-      return { n: 格们 ? 格们.length : -1, 毫秒: +(performance.now() - 起).toFixed(1) };
+    状态: () => ({
+      开: 地形模式, 层: 地形固定层, 工具: 地形工具,
+      草稿点数: 地形草稿 ? 地形草稿.点.length : 0,
+      悬停格: 地形悬停格, 空格: 空格按下,
+      全部网格: 地形显示全部网格,
+      拖拽: 拖拽 ? 拖拽.型 : null,
+      悬停点: 地形悬停点 ? { 型: 地形悬停点.型, 形: 地形悬停点.形, 点: 地形悬停点.点 } : null,
+      拖点: !!地形点拖拽,
+      拖高: !!地形高度拖拽,
+      约束: { 线: 地形约束.线.length, 面: 地形约束.面.length },
+    }),
+    约束: () => JSON.parse(JSON.stringify(地形约束)),
+    撤销: () => 地形撤销(),
+    重做: () => 地形重做(),
+    历史: () => ({ 长度: 地形历史栈.length, 位: 地形历史位 }),
+    有效高程: (型, 序) => {
+      if (typeof 型 === 'number') { 序 = 型; 型 = '线'; }
+      const 列 = 地形约束[型];
+      const 项 = 列 && 列[序];
+      if (!项) return null;
+      return 型 === '面' ? 地形面有效高程们(项) : 地形线有效高程们(项);
     },
-    取值: (格) => 地形单格值(格, 地形层级()),
-    改: (px, py, 方向) => 地形改高程(px, py, 方向),
-    设高程: (格, 值) => { if (值 == null) 地形高程.delete(格); else 地形高程.set(格, 值); 地形数据变了(); 画地形(); },
-    清空高程: () => { 地形高程.clear(); 地形数据变了(); 画地形(); },
+    高程弹窗: () => ({
+      hidden: !地形高度 || 地形高度.hidden,
+      text: 地形高度值 ? 地形高度值.textContent : '',
+      color: 地形高度色 ? 地形高度色.style.background : '',
+      left: 地形高度 ? 地形高度.style.left : '',
+      top: 地形高度 ? 地形高度.style.top : '',
+    }),
+    清空约束: () => {
+      地形结束所有交互();
+      地形约束 = { 线: [], 面: [] };
+      地形草稿 = null;
+      地形版本++;
+      地形临时提示 = '';
+      if (地形模式) { 地形历史重置(); 阶段1失效('约束已变更，请重新预览'); }
+      地形更新顶栏();
+      if (地形模式) 排画地形();
+    },
+    阶段1计算: () => 阶段1执行(),
+    阶段1取消: () => 阶段1取消计算(),
+    阶段1关闭进度: () => { if (阶段1进度遮罩) 阶段1进度遮罩.hidden = true; },
+    阶段1结果: () => 阶段1摘要(阶段1结果),
+    阶段1查询: (lon, lat) => 阶段1查询(lon, lat),
+    阶段1切换: () => 阶段1切换预览(),
+    阶段1预览: () => ({
+      开: 阶段1预览开,
+      缓存格数: 阶段1预览缓存.格数,
+      键: 阶段1预览缓存.键,
+      进度: {
+        计算中: 阶段1计算中,
+        遮罩隐藏: !阶段1进度遮罩 || 阶段1进度遮罩.hidden,
+        完成: 阶段1进度完成,
+        步骤: 阶段1步骤状态.map((s) => ({ 键: s.键, 状态: s.状态, 进度: +(s.进度 || 0).toFixed(3), 耗时: s.耗时, 说明: s.说明 || '' })),
+        日志: 阶段1进度日志 ? 阶段1进度日志.textContent : '',
+      },
+      UI: { 工具隐藏: !阶段1工具 || 阶段1工具.hidden, 状态: 阶段1状态 ? 阶段1状态.textContent : '', 报告钮隐藏: !阶段1报告钮 || 阶段1报告钮.hidden, 面板隐藏: !阶段1报告面板 || 阶段1报告面板.hidden },
+    }),
+    阶段2计算: () => 阶段2执行(),
+    阶段2结果: () => 阶段2摘要(阶段2结果),
+    阶段2查询: (lon, lat) => 阶段1查询(lon, lat),
+    阶段2切换: () => 阶段2切换预览(),
+    阶段2预览: () => ({
+      开: 阶段2预览开,
+      缓存格数: 阶段2预览缓存.格数,
+      键: 阶段2预览缓存.键,
+      进度: {
+        计算中: 阶段1计算中,
+        遮罩隐藏: !阶段1进度遮罩 || 阶段1进度遮罩.hidden,
+        完成: 阶段1进度完成,
+        步骤: 阶段1步骤状态.map((s) => ({ 键: s.键, 状态: s.状态, 进度: +(s.进度 || 0).toFixed(3), 耗时: s.耗时, 说明: s.说明 || '' })),
+        日志: 阶段1进度日志 ? 阶段1进度日志.textContent : '',
+      },
+      UI: {
+        工具隐藏: !阶段1工具 || 阶段1工具.hidden,
+        状态: 阶段1状态 ? 阶段1状态.textContent : '',
+        运动钮文本: 阶段2运动钮 ? 阶段2运动钮.textContent : '',
+        高程钮文本: 阶段3高程钮 ? 阶段3高程钮.textContent : '',
+      },
+    }),
+    阶段3计算: () => 阶段3执行(),
+    阶段3结果: () => 阶段3摘要(阶段3结果),
+    阶段3查询: (lon, lat) => 阶段1查询(lon, lat),
+    阶段3切换: () => 阶段3切换预览(),
+    阶段3预览: () => ({
+      开: 阶段3预览开,
+      缓存格数: 阶段3预览缓存.格数,
+      键: 阶段3预览缓存.键,
+      贴图: window.地形预览 && 地形预览.贴图 ? 地形预览.贴图() : null,
+      进度: {
+        计算中: 阶段1计算中,
+        遮罩隐藏: !阶段1进度遮罩 || 阶段1进度遮罩.hidden,
+        完成: 阶段1进度完成,
+        步骤: 阶段1步骤状态.map((s) => ({ 键: s.键, 状态: s.状态, 进度: +(s.进度 || 0).toFixed(3), 耗时: s.耗时, 说明: s.说明 || '' })),
+        日志: 阶段1进度日志 ? 阶段1进度日志.textContent : '',
+      },
+      UI: {
+        工具隐藏: !阶段1工具 || 阶段1工具.hidden,
+        状态: 阶段1状态 ? 阶段1状态.textContent : '',
+        运动钮文本: 阶段2运动钮 ? 阶段2运动钮.textContent : '',
+        高程钮文本: 阶段3高程钮 ? 阶段3高程钮.textContent : '',
+      },
+    }),
+    加: (px, py) => 地形添点(px, py),
+    擦: (px, py) => 地形擦除在(px, py),
+    结束: () => 地形完成草稿(),
+    点: (px, py) => 地形屏幕到经纬(px, py),
+    屏位置: (a, b, c) => {
+      let 型 = '线', 序 = a, 点序 = b;
+      if (c !== undefined) { 型 = a; 序 = b; 点序 = c; }
+      const 列 = 地形约束[型];
+      const 项 = 列 && 列[序];
+      return 项 && 项.点 && 项.点[点序] ? 地形经纬到屏(项.点[点序]) : null;
+    },
+    网格统计: () => ({
+      层: 地形固定层, 格数: 地形网格缓存.格数,
+      边像素: +地形边像素().toFixed(2),
+      全部网格: 地形显示全部网格,
+      应显示: 地形应显示网格(),
+      位图: !!地形网格缓存.位图,
+      待重建: !!地形网格计时,
+      耗时: 地形网格缓存.耗时 == null ? null : 地形网格缓存.耗时,
+    }),
+    导出: 地形导出,
+    导入: 地形导入,
   };
 
+  if (地形预览画布 && window.地形预览) window.地形预览.初始化(地形预览画布);
   适配();
   window.addEventListener('load', 适配);
   应用全局设定();
   刷诊断();   // 空库启动也先画出完整的底栏，不等第一次载入
-  读取缓存();
+  读取缓存().catch((错) => {
+    console.error('读取缓存失败', 错);
+  }).finally(() => {
+    // 等恢复后的绘制帧落定再揭幕，避免先闪一下默认投影/视图的经纬网。
+    requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('启动中')));
+  });
 })();
